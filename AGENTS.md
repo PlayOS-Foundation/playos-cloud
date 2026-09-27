@@ -6,8 +6,18 @@ Guidance for AI agents and contributors working in this repository.
 
 **Self-hostable** cloud services for PlayOS: accounts/identity, cloud saves,
 achievements, leaderboards, analytics, crash reporting, and backend APIs.
-Service contracts are specified in `playos-spec` (Part XI, Cloud and
-Marketplace); this repository implements them.
+Service contracts are specified in `playos-spec`; this repository implements
+them.
+
+The governing spec chapters now exist:
+
+- **Part XV — PlayOSUniverse** → `playos-spec/src/playosuniverse.md`
+  (identity model, device-code + on-device registration, token model, service
+  roadmap P1–P6, self-hosting/tenancy, privacy rules).
+- **Sprint 25 — PlayOSUniverse P1** → `playos-spec/src/sprints/Sprint-25.md`
+  (accounts + registration + linking + scoped tickets, agent-ready).
+- Marketplace/entitlement contracts are Part XI–XIII; local profiles are
+  Sprint 21.
 
 ## Golden rules
 
