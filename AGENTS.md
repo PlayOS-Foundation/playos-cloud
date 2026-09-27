@@ -14,8 +14,15 @@ The governing spec chapters now exist:
 - **Part XV — PlayOSUniverse** → `playos-spec/src/playosuniverse.md`
   (identity model, device-code + on-device registration, token model, service
   roadmap P1–P6, self-hosting/tenancy, privacy rules).
+- **Part XVI — Identity Backbone** → `playos-spec/src/identity-backbone.md`
+  (OIDC contracts: realm, Admin/Player/Publisher roles, social IdPs, clients,
+  token claims; Keycloak is the reference deployment).
 - **Sprint 25 — PlayOSUniverse P1** → `playos-spec/src/sprints/Sprint-25.md`
-  (accounts + registration + linking + scoped tickets, agent-ready).
+  (accounts + registration + linking + scoped tickets, agent-ready; depends on
+  Sprint 27).
+- **Sprint 27 — Identity Backbone** → `playos-spec/src/sprints/Sprint-27.md`
+  (Keycloak realm-as-code, roles, Google/GitHub/Discord/Facebook, `playos-web`
+  + `playos-device` clients; precedes Sprint 25).
 - Marketplace/entitlement contracts are Part XI–XIII; local profiles are
   Sprint 21.
 
