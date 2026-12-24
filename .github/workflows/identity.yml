@@ -1,0 +1,105 @@
+name: identity
+
+on:
+  push:
+    paths:
+      - "identity/**"
+      - "tests/identity/**"
+      - ".github/workflows/identity.yml"
+  pull_request:
+    paths:
+      - "identity/**"
+      - "tests/identity/**"
+      - ".github/workflows/identity.yml"
+  workflow_dispatch:
+
+jobs:
+  identity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write test environment
+        run: |
+          cat > identity/.env <<'EOF'
+          KC_DB_PASSWORD=ci-db-password-s27
+          KC_BOOTSTRAP_ADMIN_USERNAME=admin
+          KC_BOOTSTRAP_ADMIN_PASSWORD=ci-admin-password-s27
+          PROXY_DOMAIN=localhost
+          PLAYOS_WEB_ORIGIN=http://localhost:3000
+          KC_HOSTNAME=http://localhost:8080
+          KC_PROXY_HEADERS=xforwarded
+          KEYCLOAK_BIND=127.0.0.1
+          KEYCLOAK_PORT=8080
+          PROXY_BIND=127.0.0.1
+          PROXY_HTTP_PORT=8088
+          PROXY_HTTPS_PORT=8443
+          ACME_EMAIL=ci@example.com
+          CADDYFILE=./proxy/Caddyfile
+          PLAYOS_TENANT=playos
+          REALM_NAME=playos
+          REALM_DISPLAY_NAME=PlayOSUniverse
+          GOOGLE_CLIENT_ID=
+          GOOGLE_CLIENT_SECRET=
+          GITHUB_CLIENT_ID=
+          GITHUB_CLIENT_SECRET=
+          EOF
+          chmod 600 identity/.env
+
+      - name: Apply realm (fresh) and prove drift check
+        run: |
+          ./identity/scripts/apply-realm.sh
+          ./identity/scripts/check-drift.sh
+
+      - name: Re-import realm and prove drift check is stable
+        env:
+          FORCE_REALM_IMPORT: "1"
+        run: |
+          ./identity/scripts/apply-realm.sh
+          ./identity/scripts/check-drift.sh
+
+      - name: Render and import second tenant realm
+        run: |
+          REALM_NAME=playos-tenant2 \
+          PLAYOS_TENANT=tenant2 \
+          REALM_DISPLAY_NAME="PlayOSUniverse Tenant 2" \
+            ./identity/scripts/render-realm.sh "$PWD/identity/realm/rendered/tenant2-realm.json"
+          docker compose -f identity/docker-compose.yml \
+            --env-file identity/versions.lock --env-file identity/.env \
+            --profile tools run --rm --no-deps keycloak-tools \
+            import --file /import/tenant2-realm.json --override true
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null "http://localhost:8080/realms/playos-tenant2/.well-known/openid-configuration"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "second tenant realm did not become ready" >&2
+          exit 1
+
+      - name: Contract tests
+        env:
+          SECOND_REALM: playos-tenant2
+          SECOND_TENANT: tenant2
+        run: ./identity/scripts/run-tests.sh
+
+      - name: Drift check after tests (fixture cleanup)
+        run: ./identity/scripts/check-drift.sh
+
+      - name: Secret and pin scan
+        run: ./identity/scripts/check-secrets.sh
+
+      - name: Keycloak logs on failure
+        if: failure()
+        run: |
+          docker compose -f identity/docker-compose.yml \
+            --env-file identity/versions.lock --env-file identity/.env \
+            logs --tail=200 keycloak postgres || true
+
+      - name: Cleanup
+        if: always()
+        run: |
+          docker compose -f identity/docker-compose.yml \
+            --env-file identity/versions.lock --env-file identity/.env \
+            down -v || true

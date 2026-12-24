@@ -1,0 +1,8 @@
+# Internet-facing/reference deployment: automatic HTTPS via ACME.
+{$PROXY_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy keycloak:8080 {
+		header_up X-Forwarded-Proto {scheme}
+	}
+	tls {$ACME_EMAIL}
+}

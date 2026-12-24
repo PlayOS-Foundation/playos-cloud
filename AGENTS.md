@@ -48,3 +48,8 @@ PostgreSQL, object storage (MinIO/S3-compatible), Redis, an auth server
 
 - Service code, deployment manifests, and API definitions live here.
 - Cross-cutting platform behavior belongs in `playos-spec`, not here.
+- The Sprint 27 identity reference deployment lives in `identity/` (Compose,
+  realm template, render/apply/drift scripts, pinned `versions.lock`), with
+  contract tests in `tests/identity/` and the self-host/LAN guide in
+  `docs/identity-selfhost.md`. Never commit `.env`, rendered realms, exports,
+  secrets, or generated signing keys.

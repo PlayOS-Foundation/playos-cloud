@@ -1,0 +1,10 @@
+# LAN-only test deployment: local Caddy CA, no public ACME.
+# Install /data/caddy/pki/authorities/local/root.crt into test clients
+# (and the PlayOS test image) before using HTTPS on the LAN.
+{$PROXY_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy keycloak:8080 {
+		header_up X-Forwarded-Proto {scheme}
+	}
+	tls internal
+}

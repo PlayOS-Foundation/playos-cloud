@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Run the Sprint 27 identity contract tests against the configured stack.
+set -euo pipefail
+
+# shellcheck source=lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+load_env
+load_defaults
+
+export KEYCLOAK_BASE="${KEYCLOAK_BASE:-http://localhost:${KEYCLOAK_PORT}}"
+export REALM_NAME PLAYOS_TENANT
+
+exec python3 "$REPO_DIR/tests/identity/test_contract.py" "$@"
