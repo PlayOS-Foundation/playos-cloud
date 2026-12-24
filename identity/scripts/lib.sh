@@ -88,13 +88,22 @@ admin_token() {
         echo "error: set KC_BOOTSTRAP_ADMIN_USERNAME/KC_BOOTSTRAP_ADMIN_PASSWORD (or KC_ADMIN_USERNAME/KC_ADMIN_PASSWORD)" >&2
         return 1
     fi
-    kc_probe POST '/realms/master/protocol/openid-connect/token' --fail --max-time 15 \
-        -H 'Content-Type: application/x-www-form-urlencoded' \
-        --data-urlencode "username=$user" \
-        --data-urlencode "password=$pass" \
-        --data-urlencode 'grant_type=password' \
-        --data-urlencode 'client_id=admin-cli' \
-        | jq -er '.access_token'
+    local i token
+    for i in $(seq 1 30); do
+        token="$(kc_probe POST '/realms/master/protocol/openid-connect/token' --fail --max-time 15 \
+            -H 'Content-Type: application/x-www-form-urlencoded' \
+            --data-urlencode "username=$user" \
+            --data-urlencode "password=$pass" \
+            --data-urlencode 'grant_type=password' \
+            --data-urlencode 'client_id=admin-cli' 2>/dev/null | jq -er '.access_token' 2>/dev/null || true)"
+        if [ -n "$token" ]; then
+            printf '%s\n' "$token"
+            return 0
+        fi
+        sleep 1
+    done
+    echo "error: could not obtain Keycloak admin token (bootstrap admin not ready or wrong credentials)" >&2
+    return 1
 }
 
 wait_for_keycloak() {
