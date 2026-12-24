@@ -89,6 +89,32 @@ services:
       retries: 20
     networks: [identity]
 
+  web:
+    build:
+      context: ..
+      dockerfile: Dockerfile.web
+    restart: unless-stopped
+    environment:
+      PLAYOS_WEB_ADDR: ":8080"
+      PLAYOS_WEB_ISSUER: ${KC_HOSTNAME}/realms/${REALM_NAME:-playos}
+      PLAYOS_WEB_CLIENT_ID: playos-web
+      PLAYOS_WEB_REDIRECT_URL: ${PLAYOS_WEB_ORIGIN}/auth/callback
+      PLAYOS_WEB_TOKEN_URL: http://keycloak:8080/realms/${REALM_NAME:-playos}/protocol/openid-connect/token
+      PLAYOS_WEB_JWKS_URL: http://keycloak:8080/realms/${REALM_NAME:-playos}/protocol/openid-connect/certs
+      PLAYOS_WEB_DEVICE_VERIFY_URL: ${KC_HOSTNAME}/realms/${REALM_NAME:-playos}/device
+      PLAYOS_WEB_SITE_DIR: /srv/site
+      PLAYOS_WEB_SESSION_KEY: ${PLAYOS_WEB_SESSION_KEY:-}
+    volumes:
+      - ${PLAYOS_FOUNDATION_SITE_DIR:-../../playos-foundation/site}:/srv/site:ro
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [identity]
+
   caddy:
     image: ${CADDY_IMAGE:-caddy:2.8.4-alpine}
     restart: unless-stopped
@@ -97,8 +123,11 @@ services:
         condition: service_started
       accountd:
         condition: service_healthy
+      web:
+        condition: service_started
     environment:
       PROXY_DOMAIN: ${PROXY_DOMAIN:-playosuniverse.com}
+      PLAYOS_WEB_DOMAIN: ${PLAYOS_WEB_DOMAIN:-${PROXY_DOMAIN:-playosuniverse.com}}
       ACME_EMAIL: ${ACME_EMAIL:-}
     ports:
       - "${PROXY_BIND:-0.0.0.0}:${PROXY_HTTP_PORT:-80}:80"

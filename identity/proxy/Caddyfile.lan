@@ -1,7 +1,7 @@
 # LAN-only test deployment: local Caddy CA, no public ACME.
 # Install /data/caddy/pki/authorities/local/root.crt into test clients
 # (and the PlayOS test image) before using HTTPS on the LAN.
-{$PROXY_DOMAIN} {
+{$PROXY_DOMAIN}, {$PLAYOS_WEB_DOMAIN} {
 	encode zstd gzip
 	handle /realms/* {
 		reverse_proxy keycloak:8080 {
@@ -24,6 +24,14 @@
 	handle /healthz {
 		reverse_proxy accountd:8080
 	}
-	respond 404
+	handle /auth/* {
+		reverse_proxy web:8080
+	}
+	handle /activate* {
+		reverse_proxy web:8080
+	}
+	handle {
+		reverse_proxy web:8080
+	}
 	tls internal
 }

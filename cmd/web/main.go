@@ -1,0 +1,98 @@
+// Command web is the PlayOSUniverse website BFF: OIDC authorization code +
+// PKCE for the public playos-web client, in-memory sessions, the
+// device-link /activate route and static hosting for the Foundation site.
+package main
+
+import (
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/PlayOS-Foundation/playos-cloud/internal/web"
+)
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func main() {
+	issuer := strings.TrimRight(os.Getenv("PLAYOS_WEB_ISSUER"), "/")
+	if issuer == "" {
+		log.Fatal("web: PLAYOS_WEB_ISSUER is required")
+	}
+	redirect := os.Getenv("PLAYOS_WEB_REDIRECT_URL")
+	if redirect == "" {
+		if origin := strings.TrimRight(os.Getenv("PLAYOS_WEB_ORIGIN"), "/"); origin != "" {
+			redirect = origin + "/auth/callback"
+		}
+	}
+	if redirect == "" {
+		log.Fatal("web: PLAYOS_WEB_REDIRECT_URL (or PLAYOS_WEB_ORIGIN) is required")
+	}
+	siteDir := envOr("PLAYOS_WEB_SITE_DIR", "/srv/site")
+
+	ttl := 8 * time.Hour
+	if raw := os.Getenv("PLAYOS_WEB_SESSION_TTL"); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d <= 0 {
+			log.Fatalf("web: invalid PLAYOS_WEB_SESSION_TTL %q", raw)
+		}
+		ttl = d
+	}
+	secure := strings.HasPrefix(strings.ToLower(redirect), "https://")
+	if raw := os.Getenv("PLAYOS_WEB_COOKIE_SECURE"); raw != "" {
+		secure = raw == "1" || strings.EqualFold(raw, "true")
+	}
+
+	var key []byte
+	if raw := os.Getenv("PLAYOS_WEB_SESSION_KEY"); raw != "" {
+		key = []byte(raw)
+	} else {
+		log.Print("web: PLAYOS_WEB_SESSION_KEY is unset; using an ephemeral key (sessions reset on restart)")
+	}
+
+	srv, err := web.New(web.Config{
+		Issuer:          issuer,
+		ClientID:        envOr("PLAYOS_WEB_CLIENT_ID", "playos-web"),
+		RedirectURL:     redirect,
+		AuthURL:         os.Getenv("PLAYOS_WEB_AUTH_URL"),
+		TokenURL:        os.Getenv("PLAYOS_WEB_TOKEN_URL"),
+		JWKSURL:         os.Getenv("PLAYOS_WEB_JWKS_URL"),
+		LogoutURL:       os.Getenv("PLAYOS_WEB_LOGOUT_URL"),
+		DeviceVerifyURL: os.Getenv("PLAYOS_WEB_DEVICE_VERIFY_URL"),
+		SiteDir:         siteDir,
+		SessionKey:      key,
+		SessionTTL:      ttl,
+		SecureCookies:   secure,
+	})
+	if err != nil {
+		log.Fatalf("web: %v", err)
+	}
+	addr := envOr("PLAYOS_WEB_ADDR", ":8080")
+	httpSrv := &http.Server{
+		Addr:              addr,
+		Handler:           srv,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	go func() {
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+		<-sig
+		_ = httpSrv.Close()
+	}()
+	log.Printf("playos-web: listening on %s (issuer %s, redirect %s, site %s)", addr, issuer, redirect, siteDir)
+	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Fatalf("web: %v", err)
+	}
+}

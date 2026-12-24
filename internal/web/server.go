@@ -1,0 +1,614 @@
+// Package web implements the PlayOSUniverse website BFF: OIDC authorization
+// code + PKCE for the public playos-web client, in-memory sessions and the
+// device-link /activate route. It serves the static site from SiteDir.
+package web
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	stateCookieName   = "playos_oidc"
+	sessionCookieName = "playos_session"
+	stateTTL          = 10 * time.Minute
+)
+
+// Config configures the BFF. Issuer/ClientID/RedirectURL are public values
+// (used in browser redirects and token validation); TokenURL and JWKSURL may
+// point at an internal address (e.g. http://keycloak:8080) in Compose.
+type Config struct {
+	Issuer          string
+	ClientID        string
+	RedirectURL     string
+	AuthURL         string
+	TokenURL        string
+	JWKSURL         string
+	LogoutURL       string
+	DeviceVerifyURL string
+	SiteDir         string
+	SessionKey      []byte
+	SessionTTL      time.Duration
+	SecureCookies   bool
+	Now             func() time.Time
+	HTTPClient      *http.Client
+}
+
+type session struct {
+	ID        string
+	Sub       string
+	Email     string
+	Username  string
+	IDToken   string
+	ExpiresAt time.Time
+}
+
+type statePayload struct {
+	State    string `json:"s"`
+	Verifier string `json:"v"`
+	Nonce    string `json:"n"`
+	Next     string `json:"x"`
+	Created  int64  `json:"c"`
+}
+
+type Server struct {
+	cfg   Config
+	mux   *http.ServeMux
+	files http.Handler
+
+	mu       sync.Mutex
+	sessions map[string]*session
+
+	jwksMu    sync.Mutex
+	jwksCache map[string]rsaKey
+}
+
+// New builds the BFF handler. Missing optional URLs are derived from Issuer.
+func New(cfg Config) (*Server, error) {
+	if cfg.Issuer == "" || cfg.ClientID == "" || cfg.RedirectURL == "" {
+		return nil, errors.New("web: Issuer, ClientID and RedirectURL are required")
+	}
+	cfg.Issuer = strings.TrimRight(cfg.Issuer, "/")
+	if cfg.AuthURL == "" {
+		cfg.AuthURL = cfg.Issuer + "/protocol/openid-connect/auth"
+	}
+	if cfg.TokenURL == "" {
+		cfg.TokenURL = cfg.Issuer + "/protocol/openid-connect/token"
+	}
+	if cfg.JWKSURL == "" {
+		cfg.JWKSURL = cfg.Issuer + "/protocol/openid-connect/certs"
+	}
+	if cfg.LogoutURL == "" {
+		cfg.LogoutURL = cfg.Issuer + "/protocol/openid-connect/logout"
+	}
+	if cfg.DeviceVerifyURL == "" {
+		cfg.DeviceVerifyURL = cfg.Issuer + "/device"
+	}
+	if cfg.SessionTTL <= 0 {
+		cfg.SessionTTL = 8 * time.Hour
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if cfg.HTTPClient == nil {
+		cfg.HTTPClient = &http.Client{Timeout: 10 * time.Second}
+	}
+	if len(cfg.SessionKey) == 0 {
+		key := make([]byte, 32)
+		if _, err := rand.Read(key); err != nil {
+			return nil, err
+		}
+		cfg.SessionKey = key
+	}
+	s := &Server{
+		cfg:       cfg,
+		mux:       http.NewServeMux(),
+		sessions:  make(map[string]*session),
+		jwksCache: make(map[string]rsaKey),
+	}
+	if cfg.SiteDir != "" {
+		abs, err := filepath.Abs(cfg.SiteDir)
+		if err == nil {
+			if st, err := os.Stat(abs); err == nil && st.IsDir() {
+				s.files = http.FileServer(http.Dir(abs))
+			}
+		}
+	}
+	s.mux.HandleFunc("/healthz", s.handleHealthz)
+	s.mux.HandleFunc("/auth/login", s.handleLogin)
+	s.mux.HandleFunc("/auth/register", s.handleRegister)
+	s.mux.HandleFunc("/auth/social/", s.handleSocial)
+	s.mux.HandleFunc("/auth/callback", s.handleCallback)
+	s.mux.HandleFunc("/auth/logout", s.handleLogout)
+	s.mux.HandleFunc("/auth/session", s.handleSession)
+	s.mux.HandleFunc("/activate", s.handleActivate)
+	s.mux.HandleFunc("/", s.handleStatic)
+	return s, nil
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mux.ServeHTTP(w, r)
+}
+
+func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
+	if s.files == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if r.URL.Path == "/" {
+		http.ServeFile(w, r, filepath.Join(s.siteDir(), "index.html"))
+		return
+	}
+	s.files.ServeHTTP(w, r)
+}
+
+func (s *Server) siteDir() string {
+	abs, _ := filepath.Abs(s.cfg.SiteDir)
+	return abs
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	s.beginAuth(w, r, false, "")
+}
+
+func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+	s.beginAuth(w, r, true, "")
+}
+
+var socialProviders = map[string]bool{"google": true, "github": true}
+
+func (s *Server) handleSocial(w http.ResponseWriter, r *http.Request) {
+	provider := strings.TrimPrefix(r.URL.Path, "/auth/social/")
+	provider = strings.ToLower(strings.Trim(provider, "/"))
+	if !socialProviders[provider] {
+		http.Error(w, "unknown provider", http.StatusNotFound)
+		return
+	}
+	s.beginAuth(w, r, false, provider)
+}
+
+func (s *Server) beginAuth(w http.ResponseWriter, r *http.Request, register bool, provider string) {
+	next := cleanNext(r.URL.Query().Get("next"))
+	state := randToken(24)
+	verifier := randToken(32)
+	nonce := randToken(24)
+	sum := sha256.Sum256([]byte(verifier))
+	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+
+	payload, err := json.Marshal(statePayload{
+		State:    state,
+		Verifier: verifier,
+		Nonce:    nonce,
+		Next:     next,
+		Created:  s.cfg.Now().Unix(),
+	})
+	if err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	s.setStateCookie(w, s.signState(payload))
+
+	q := url.Values{}
+	q.Set("client_id", s.cfg.ClientID)
+	q.Set("response_type", "code")
+	q.Set("scope", "openid profile email")
+	q.Set("redirect_uri", s.cfg.RedirectURL)
+	q.Set("state", state)
+	q.Set("nonce", nonce)
+	q.Set("code_challenge", challenge)
+	q.Set("code_challenge_method", "S256")
+	if register {
+		q.Set("prompt", "create")
+	}
+	if hint := strings.TrimSpace(r.URL.Query().Get("login_hint")); hint != "" {
+		q.Set("login_hint", hint)
+	}
+	if provider != "" {
+		q.Set("kc_idp_hint", provider)
+	}
+	loc := s.cfg.AuthURL
+	if strings.Contains(loc, "?") {
+		loc += "&" + q.Encode()
+	} else {
+		loc += "?" + q.Encode()
+	}
+	http.Redirect(w, r, loc, http.StatusFound)
+}
+
+func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
+	if e := r.URL.Query().Get("error"); e != "" {
+		desc := r.URL.Query().Get("error_description")
+		s.renderError(w, "Sign-in failed: "+e+" "+desc)
+		return
+	}
+	code := r.URL.Query().Get("code")
+	state := r.URL.Query().Get("state")
+	if code == "" || state == "" {
+		s.renderError(w, "Sign-in failed: missing code or state.")
+		return
+	}
+	payload, err := s.readStateCookie(r)
+	if err != nil {
+		s.renderError(w, "Sign-in failed: the sign-in attempt expired. Please try again.")
+		return
+	}
+	s.clearStateCookie(w)
+	if payload.State != state {
+		s.renderError(w, "Sign-in failed: state mismatch.")
+		return
+	}
+	if s.cfg.Now().Unix()-payload.Created > int64(stateTTL.Seconds()) {
+		s.renderError(w, "Sign-in failed: the sign-in attempt expired. Please try again.")
+		return
+	}
+	form := url.Values{}
+	form.Set("grant_type", "authorization_code")
+	form.Set("code", code)
+	form.Set("redirect_uri", s.cfg.RedirectURL)
+	form.Set("client_id", s.cfg.ClientID)
+	form.Set("code_verifier", payload.Verifier)
+	tok, err := s.exchangeToken(r, form)
+	if err != nil {
+		s.renderError(w, "Sign-in failed: "+err.Error())
+		return
+	}
+	claims, err := s.verifyIDToken(tok.IDToken, payload.Nonce)
+	if err != nil {
+		s.renderError(w, "Sign-in failed: "+err.Error())
+		return
+	}
+	sid := randToken(32)
+	now := s.cfg.Now()
+	sess := &session{
+		ID:        sid,
+		Sub:       claims.Sub,
+		Email:     claims.Email,
+		Username:  claims.PreferredUsername,
+		IDToken:   tok.IDToken,
+		ExpiresAt: now.Add(s.cfg.SessionTTL),
+	}
+	s.mu.Lock()
+	for id, existing := range s.sessions {
+		if now.After(existing.ExpiresAt) {
+			delete(s.sessions, id)
+		}
+	}
+	s.sessions[sid] = sess
+	s.mu.Unlock()
+	s.setSessionCookie(w, sid)
+	target := cleanNext(payload.Next)
+	http.Redirect(w, r, target, http.StatusFound)
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	sess := s.currentSession(r)
+	if sess != nil {
+		s.mu.Lock()
+		delete(s.sessions, sess.ID)
+		s.mu.Unlock()
+	}
+	s.clearSessionCookie(w)
+	if sess != nil && sess.IDToken != "" {
+		u, err := url.Parse(s.cfg.LogoutURL)
+		if err == nil {
+			q := u.Query()
+			q.Set("id_token_hint", sess.IDToken)
+			q.Set("post_logout_redirect_uri", s.origin()+"/")
+			u.RawQuery = q.Encode()
+			http.Redirect(w, r, u.String(), http.StatusFound)
+			return
+		}
+	}
+	http.Redirect(w, r, "/", http.StatusFound)
+}
+
+func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
+	sess := s.currentSession(r)
+	if sess == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "authenticated": false})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enabled":       true,
+		"authenticated": true,
+		"sub":           sess.Sub,
+		"email":         sess.Email,
+		"username":      sess.Username,
+	})
+}
+
+var userCodeRE = regexp.MustCompile(`^[A-Z0-9-]{4,32}$`)
+
+func normalizeUserCode(raw string) string {
+	c := strings.ToUpper(strings.TrimSpace(raw))
+	if !userCodeRE.MatchString(c) {
+		return ""
+	}
+	return c
+}
+
+type activateView struct {
+	SignedIn bool
+	Username string
+	Email    string
+	Error    string
+	Code     string
+}
+
+var activateTmpl = template.Must(template.New("activate").Parse(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Link your device — PlayOSUniverse</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/auth.css">
+</head>
+<body>
+<main class="auth-main">
+  <div class="wrap auth-layout">
+    <div class="auth-card">
+      <p class="section-kicker">PlayOSUniverse</p>
+      <h1>Link your PlayOS device</h1>
+      {{if .SignedIn}}
+      <p class="auth-sub">Signed in as <strong>{{.Username}}</strong>{{if .Email}} ({{.Email}}){{end}}.</p>
+      {{else}}
+      <p class="auth-sub">Enter the code shown on your PlayOS device screen. You will be asked to sign in first.</p>
+      {{end}}
+      {{if .Error}}<p class="auth-status auth-status-error" role="alert">{{.Error}}</p>{{end}}
+      <form method="get" action="/activate">
+        <div class="field">
+          <label for="user-code">Device code</label>
+          <input type="text" id="user-code" name="user_code" value="{{.Code}}" placeholder="ABCD-EFGH" autocomplete="off" autocapitalize="characters" required>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Continue</button>
+      </form>
+      {{if .SignedIn}}
+      <p class="auth-note"><a href="/auth/logout">Sign out</a></p>
+      {{else}}
+      <p class="auth-note"><a href="/auth/login?next=%2Factivate">Sign in to PlayOSUniverse</a></p>
+      {{end}}
+    </div>
+  </div>
+</main>
+</body>
+</html>`))
+
+func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request) {
+	raw := r.URL.Query().Get("user_code")
+	if raw == "" {
+		sess := s.currentSession(r)
+		view := activateView{SignedIn: sess != nil}
+		if sess != nil {
+			view.Username = sess.Username
+			if view.Username == "" {
+				view.Username = sess.Email
+			}
+			view.Email = sess.Email
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if err := activateTmpl.Execute(w, view); err != nil {
+			http.Error(w, "template error", http.StatusInternalServerError)
+		}
+		return
+	}
+	code := normalizeUserCode(raw)
+	if code == "" {
+		view := activateView{Error: "Enter a valid device code, like ABCD-EFGH."}
+		if sess := s.currentSession(r); sess != nil {
+			view.SignedIn = true
+			view.Username = sess.Username
+			view.Email = sess.Email
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = activateTmpl.Execute(w, view)
+		return
+	}
+	if s.currentSession(r) == nil {
+		next := "/activate?user_code=" + url.QueryEscape(code)
+		http.Redirect(w, r, "/auth/login?next="+url.QueryEscape(next), http.StatusFound)
+		return
+	}
+	u, err := url.Parse(s.cfg.DeviceVerifyURL)
+	if err != nil {
+		s.renderError(w, "Activation is misconfigured.")
+		return
+	}
+	q := u.Query()
+	q.Set("user_code", code)
+	u.RawQuery = q.Encode()
+	http.Redirect(w, r, u.String(), http.StatusFound)
+}
+
+func (s *Server) currentSession(r *http.Request) *session {
+	c, err := r.Cookie(sessionCookieName)
+	if err != nil || c.Value == "" {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.sessions[c.Value]
+	if sess == nil {
+		return nil
+	}
+	if s.cfg.Now().After(sess.ExpiresAt) {
+		delete(s.sessions, c.Value)
+		return nil
+	}
+	return sess
+}
+
+func cleanNext(raw string) string {
+	if raw == "" {
+		return "/"
+	}
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") ||
+		strings.ContainsAny(raw, "\r\n\\") {
+		return "/"
+	}
+	return raw
+}
+
+func (s *Server) origin() string {
+	u, err := url.Parse(s.cfg.RedirectURL)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+func (s *Server) setStateCookie(w http.ResponseWriter, value string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     stateCookieName,
+		Value:    value,
+		Path:     "/auth",
+		MaxAge:   int(stateTTL.Seconds()),
+		HttpOnly: true,
+		Secure:   s.cfg.SecureCookies,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (s *Server) clearStateCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     stateCookieName,
+		Value:    "",
+		Path:     "/auth",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   s.cfg.SecureCookies,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, sid string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    sid,
+		Path:     "/",
+		MaxAge:   int(s.cfg.SessionTTL.Seconds()),
+		HttpOnly: true,
+		Secure:   s.cfg.SecureCookies,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (s *Server) clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   s.cfg.SecureCookies,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (s *Server) signState(payload []byte) string {
+	enc := base64.RawURLEncoding.EncodeToString(payload)
+	mac := hmac.New(sha256.New, s.cfg.SessionKey)
+	mac.Write([]byte(enc))
+	return enc + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func (s *Server) readStateCookie(r *http.Request) (statePayload, error) {
+	var out statePayload
+	c, err := r.Cookie(stateCookieName)
+	if err != nil || c.Value == "" {
+		return out, errors.New("missing state cookie")
+	}
+	parts := strings.Split(c.Value, ".")
+	if len(parts) != 2 {
+		return out, errors.New("malformed state cookie")
+	}
+	mac := hmac.New(sha256.New, s.cfg.SessionKey)
+	mac.Write([]byte(parts[0]))
+	want := mac.Sum(nil)
+	got, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil || !hmac.Equal(want, got) {
+		return out, errors.New("invalid state signature")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return out, err
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+type tokenResponse struct {
+	AccessToken  string `json:"access_token"`
+	IDToken      string `json:"id_token"`
+	RefreshToken string `json:"refresh_token"`
+	ExpiresIn    int    `json:"expires_in"`
+}
+
+func (s *Server) exchangeToken(r *http.Request, form url.Values) (tokenResponse, error) {
+	var out tokenResponse
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, s.cfg.TokenURL,
+		strings.NewReader(form.Encode()))
+	if err != nil {
+		return out, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	resp, err := s.cfg.HTTPClient.Do(req)
+	if err != nil {
+		return out, fmt.Errorf("token endpoint unreachable")
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		return out, fmt.Errorf("token exchange rejected (%d)", resp.StatusCode)
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return out, fmt.Errorf("invalid token response")
+	}
+	if out.IDToken == "" {
+		return out, fmt.Errorf("token response has no id_token")
+	}
+	return out, nil
+}
+
+func (s *Server) renderError(w http.ResponseWriter, msg string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusBadRequest)
+	_ = template.Must(template.New("err").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign-in error — PlayOSUniverse</title><link rel="stylesheet" href="/assets/auth.css"></head><body><main class="auth-main"><div class="wrap auth-layout"><div class="auth-card"><h1>Sign-in error</h1><p class="auth-status auth-status-error" role="alert">{{.}}</p><p class="auth-note"><a href="/auth/login">Try again</a></p></div></div></main></body></html>`)).Execute(w, msg)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func randToken(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return base64.RawURLEncoding.EncodeToString(b)
+}

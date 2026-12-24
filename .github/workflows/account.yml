@@ -12,6 +12,7 @@ on:
       - "go.mod"
       - "go.sum"
       - "Dockerfile"
+      - "Dockerfile.web"
       - ".dockerignore"
       - ".github/workflows/account.yml"
   pull_request:
@@ -25,6 +26,7 @@ on:
       - "go.mod"
       - "go.sum"
       - "Dockerfile"
+      - "Dockerfile.web"
       - ".dockerignore"
       - ".github/workflows/account.yml"
   workflow_dispatch:
@@ -74,6 +76,9 @@ jobs:
       - name: Build account service container
         run: docker build -t playos-accountd-ci .
 
+      - name: Build website BFF container
+        run: docker build -t playos-web-ci -f Dockerfile.web .
+
       - name: Cleanup
         if: always()
-        run: docker image rm -f playos-accountd-ci || true
+        run: docker image rm -f playos-accountd-ci playos-web-ci || true

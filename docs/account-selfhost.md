@@ -110,7 +110,7 @@ Configuration files under `/data/config/` (optional, 0644):
 | `universe-url` | `https://playosuniverse.com` | public base URL; issuer = `<url>/realms/<realm>`, API = `<url>/api/v1`; HTTPS only |
 | `universe-realm` | `playos` | Keycloak realm |
 | `universe-tenant` | `playos` | expected `tenant` claim / ticket tenant |
-| `universe-activate-url` | empty | friendly activation URL shown to the user; empty uses Keycloak `verification_uri` |
+| `universe-activate-url` | empty | friendly activation URL shown to the user (e.g. `https://playos.lan:8443/activate` served by the `web` BFF; it redirects to Keycloak's verification page); empty uses Keycloak `verification_uri` |
 | `universe-ca-bundle` | `/etc/ssl/certs/ca-certificates.crt` | CA bundle for TLS (use a LAN internal CA here; verification is never disabled) |
 
 On first start the daemon creates `/data/system/account/` (0700) and

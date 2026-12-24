@@ -9,6 +9,7 @@ PostgreSQL behind a Caddy HTTPS reverse proxy, with the `playos` realm kept as c
 | Keycloak | `quay.io/keycloak/keycloak:26.1` (tag resolves to 26.1.5) |
 | PostgreSQL | `postgres:16-alpine` |
 | Caddy | `caddy:2.8.4-alpine` |
+| Website BFF (`web`) | `Dockerfile.web` (Go 1.22, `cmd/web`, `internal/web`) |
 | Realm | `identity/realm/playos-realm.json` (template, no secrets) |
 
 `identity/versions.lock` is the single pin source; `docker-compose.yml` repeats the exact
@@ -25,7 +26,7 @@ provider that satisfies Part XVI.
 identity/
   versions.lock              pinned images
   .env.example               every configurable value (copy to .env)
-  docker-compose.yml         postgres, keycloak, keycloak-tools, caddy
+  docker-compose.yml         postgres, keycloak, keycloak-tools, accountd, web, caddy
   proxy/Caddyfile            public ACME HTTPS
   proxy/Caddyfile.lan        LAN-only HTTPS with internal CA
   realm/playos-realm.json    committed realm template (no secrets, no generated ids/keys)
@@ -53,7 +54,11 @@ git-ignored and must never be committed.
 | `KC_BOOTSTRAP_ADMIN_USERNAME` / `KC_BOOTSTRAP_ADMIN_PASSWORD` | yes | Keycloak initial master admin (used by scripts unless `KC_ADMIN_*` is set) |
 | `KC_ADMIN_USERNAME` / `KC_ADMIN_PASSWORD` | yes | Optional dedicated admin for `apply-secrets.sh` after the bootstrap admin is retired/removed |
 | `PROXY_DOMAIN` | no | Public or LAN hostname served by Caddy (and Caddy `{$PROXY_DOMAIN}` env) |
-| `PLAYOS_WEB_ORIGIN` | no | Origin of the PlayOS website; rendered into `playos-web` redirect/web origins |
+| `PLAYOS_WEB_ORIGIN` | no | Origin (scheme://host[:port]) of the PlayOS website and BFF; rendered into `playos-web` redirect/web origins; must match the browser origin |
+| `PLAYOS_WEB_DOMAIN` | no | Optional second Caddy site hostname when the website origin differs from `PROXY_DOMAIN` (defaults to `PROXY_DOMAIN`) |
+| `PLAYOS_WEB_SESSION_KEY` | yes | HMAC key for the BFF OIDC state cookie (hex/random string; unset = ephemeral key) |
+| `PLAYOS_WEB_SESSION_TTL` | no | BFF session lifetime (default `8h`) |
+| `PLAYOS_FOUNDATION_SITE_DIR` | no | Host directory mounted as the static site (default `../../playos-foundation/site`) |
 | `KC_HOSTNAME` | no | Issuer URL Keycloak publishes, e.g. `http://localhost:8080` or `https://auth.example.com` |
 | `KC_PROXY_HEADERS` | no | `xforwarded` when behind Caddy |
 | `KEYCLOAK_BIND` / `KEYCLOAK_PORT` | no | Host bind for Keycloak's internal HTTP port (default `127.0.0.1:8080`) |
@@ -194,6 +199,36 @@ internet-visible HTTPS callback — a temporary tunnel pointing at Caddy, or a p
 domain with a valid certificate. Without one, record live social login as **not run
 (tunnel/public domain required)**; email/password, PKCE and device grant are fully tested
 offline.
+
+## Website BFF and device activation (`web`)
+
+The `web` service (`playos-cloud/cmd/web`, `internal/web`) is the same-origin backend for
+the Foundation website and the `playos-web` OIDC client:
+
+- `GET /auth/login?next=…` starts the authorization-code + PKCE (S256) flow against the
+  realm; `GET /auth/register` adds `prompt=create`; `GET /auth/social/{google|github}`
+  adds `kc_idp_hint`. `GET /auth/callback` exchanges the code server-side, verifies the
+  ID token (RS256 via realm JWKS, `iss`, `aud=playos-web`, `nonce`, `exp`), stores the
+  session in memory and sets an HttpOnly `playos_session` cookie. `GET /auth/session`
+  tells the static pages whether a live backend is present.
+- `GET /activate?user_code=…` is the friendly device-link entry point: it requires a
+  signed-in BFF session, validates the code and redirects to Keycloak's device
+  verification page (`verification_uri_complete`), where the already signed-in user
+  approves the `playos-device` grant. Without a code it renders a code-entry form.
+- `GET /auth/logout` clears the session and redirects to Keycloak's end-session endpoint.
+- Static files from `PLAYOS_FOUNDATION_SITE_DIR` are served at `/`; the site's `auth.js`
+  switches from the honest "not live yet" state to `/auth/*` redirects when
+  `/auth/session` answers `{"enabled":true}` (static GitHub Pages keeps the not-live
+  state).
+
+Compose wires `web` to Keycloak over the internal network for token/JWKS calls while the
+browser-facing issuer/redirect URLs use the public `KC_HOSTNAME`/`PLAYOS_WEB_ORIGIN`
+values. Caddy serves the `PROXY_DOMAIN` and `PLAYOS_WEB_DOMAIN` hostnames, routing
+`/realms/*`, `/resources/*`, `/admin/*`, `/api/*`, `/healthz` as above and `/auth/*`,
+`/activate*` plus the static site to `web`. For the LAN rehearsal, set
+`PLAYOS_WEB_DOMAIN=playos.lan` and include the port in both `PLAYOS_WEB_ORIGIN` and the
+realm render (e.g. `PLAYOS_WEB_ORIGIN=https://playos.lan:8443`), then apply the realm so
+`playos-web` redirect URIs match.
 
 ## LAN-only mode (no public exposure)
 

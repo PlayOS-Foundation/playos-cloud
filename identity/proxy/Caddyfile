@@ -1,5 +1,5 @@
 # Internet-facing/reference deployment: automatic HTTPS via ACME.
-{$PROXY_DOMAIN} {
+{$PROXY_DOMAIN}, {$PLAYOS_WEB_DOMAIN} {
 	encode zstd gzip
 	handle /realms/* {
 		reverse_proxy keycloak:8080 {
@@ -22,6 +22,14 @@
 	handle /healthz {
 		reverse_proxy accountd:8080
 	}
-	respond 404
+	handle /auth/* {
+		reverse_proxy web:8080
+	}
+	handle /activate* {
+		reverse_proxy web:8080
+	}
+	handle {
+		reverse_proxy web:8080
+	}
 	tls {$ACME_EMAIL}
 }
