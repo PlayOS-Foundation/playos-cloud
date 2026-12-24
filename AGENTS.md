@@ -51,5 +51,8 @@ PostgreSQL, object storage (MinIO/S3-compatible), Redis, an auth server
 - The Sprint 27 identity reference deployment lives in `identity/` (Compose,
   realm template, render/apply/drift scripts, pinned `versions.lock`), with
   contract tests in `tests/identity/` and the self-host/LAN guide in
-  `docs/identity-selfhost.md`. Never commit `.env`, rendered realms, exports,
-  secrets, or generated signing keys.
+  `docs/identity-selfhost.md`. Sprint 25 adds the Go account service
+  (`cmd/accountd`, `internal/`, `api/openapi.yaml`), the C99 `daemon/`
+  (`playos-account`), the TLS mock (`cmd/mock`) and daemon/account tests under
+  `tests/`; see `docs/account-selfhost.md`. Never commit `.env`, rendered
+  realms, exports, secrets, tickets, or generated signing keys.

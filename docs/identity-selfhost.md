@@ -66,6 +66,11 @@ git-ignored and must never be committed.
 | `REALM_DISPLAY_NAME` | no | Realm display name (default `PlayOSUniverse`) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | secret (secret only) | Google social IdP; disabled unless both are set |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | secret (secret only) | GitHub social IdP; disabled unless both are set |
+| `ACCOUNT_DB_PASSWORD` | yes | Separate `playos_account` PostgreSQL role/database (Sprint 25) |
+| `PLAYOS_TENANTS` | no | Account service tenant→issuer(→JWKS URL) map |
+| `PLAYOS_ALLOWED_CLIENTS` | no | Access-token `azp` allowlist (default `playos-device`) |
+| `PLAYOS_TICKET_ISSUER` | no | Ticket `iss`; must equal the device's `universe-url` |
+| `PLAYOS_TICKET_KEYS` / `PLAYOS_TICKET_ACTIVE_KID` | **yes** (keys) / no | Ed25519 ticket signing key set and active kid |
 
 Discord and Facebook are not configured in v1 (Discord has no built-in Keycloak provider;
 Facebook needs app review). They are documented as post-v1 in Sprint 27.

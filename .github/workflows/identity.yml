@@ -37,6 +37,12 @@ jobs:
           PROXY_HTTPS_PORT=8443
           ACME_EMAIL=ci@example.com
           CADDYFILE=./proxy/Caddyfile
+          ACCOUNT_DB_PASSWORD=ci-account-db-password-s25
+          PLAYOS_TENANTS="playos=http://localhost:8080/realms/playos|http://keycloak:8080/realms/playos/protocol/openid-connect/certs"
+          PLAYOS_ALLOWED_CLIENTS=playos-device
+          PLAYOS_TICKET_ISSUER=https://playosuniverse.com
+          PLAYOS_TICKET_KEYS='{"k1":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
+          PLAYOS_TICKET_ACTIVE_KID=k1
           PLAYOS_TENANT=playos
           REALM_NAME=playos
           REALM_DISPLAY_NAME=PlayOSUniverse

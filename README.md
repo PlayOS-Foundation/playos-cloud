@@ -18,3 +18,10 @@ cp .env.example .env    # edit secrets and hostnames
 
 See `docs/identity-selfhost.md` for environment variables, LAN-only mode with
 the internal CA, social IdPs, realm-per-tenant copies, backup/upgrade, and CI.
+
+## Account layer (Sprint 25)
+
+The PlayOSUniverse P1 account service (`cmd/accountd`) and on-device daemon
+(`daemon/`) implement linking, sealed token storage and scoped Ed25519 tickets
+on top of the S27 identity stack. See `api/openapi.yaml` and
+`docs/account-selfhost.md`.

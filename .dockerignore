@@ -1,0 +1,6 @@
+.git
+identity/.env
+identity/realm/rendered
+identity/realm/export
+output
+daemon/vendor/monocypher

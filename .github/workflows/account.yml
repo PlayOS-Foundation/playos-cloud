@@ -1,0 +1,72 @@
+name: account
+
+on:
+  push:
+    paths:
+      - "cmd/**"
+      - "internal/**"
+      - "api/**"
+      - "migrations/**"
+      - "daemon/**"
+      - "tests/**"
+      - "go.mod"
+      - "go.sum"
+      - "Dockerfile"
+      - ".dockerignore"
+      - ".github/workflows/account.yml"
+  pull_request:
+    paths:
+      - "cmd/**"
+      - "internal/**"
+      - "api/**"
+      - "migrations/**"
+      - "daemon/**"
+      - "tests/**"
+      - "go.mod"
+      - "go.sum"
+      - "Dockerfile"
+      - ".dockerignore"
+      - ".github/workflows/account.yml"
+  workflow_dispatch:
+
+jobs:
+  account:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: true
+
+      - name: Go tests
+        run: go test ./...
+
+      - name: OpenAPI YAML parses
+        run: python3 -c "import yaml; yaml.safe_load(open('api/openapi.yaml')); print('openapi ok')"
+
+      - name: Build mock and daemon
+        run: |
+          go build -o /tmp/playos-mock ./cmd/mock
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libcurl4-openssl-dev cmake
+          cmake -S daemon -B /tmp/playos-account-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/playos-account-build -j"$(nproc)"
+
+      - name: Daemon host tests
+        run: ctest --test-dir /tmp/playos-account-build --output-on-failure
+
+      - name: Daemon ↔ mock integration
+        env:
+          PLAYOS_CLOUD_MOCK_BIN: /tmp/playos-mock
+          PLAYOS_ACCOUNT_DAEMON_BIN: /tmp/playos-account-build/playos-account
+        run: python3 tests/daemon/test_integration.py
+
+      - name: Build account service container
+        run: docker build -t playos-accountd-ci .
+
+      - name: Cleanup
+        if: always()
+        run: docker image rm -f playos-accountd-ci || true

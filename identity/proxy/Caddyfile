@@ -1,8 +1,27 @@
 # Internet-facing/reference deployment: automatic HTTPS via ACME.
 {$PROXY_DOMAIN} {
 	encode zstd gzip
-	reverse_proxy keycloak:8080 {
-		header_up X-Forwarded-Proto {scheme}
+	handle /realms/* {
+		reverse_proxy keycloak:8080 {
+			header_up X-Forwarded-Proto {scheme}
+		}
 	}
+	handle /resources/* {
+		reverse_proxy keycloak:8080 {
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+	handle /admin/* {
+		reverse_proxy keycloak:8080 {
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+	handle /api/* {
+		reverse_proxy accountd:8080
+	}
+	handle /healthz {
+		reverse_proxy accountd:8080
+	}
+	respond 404
 	tls {$ACME_EMAIL}
 }

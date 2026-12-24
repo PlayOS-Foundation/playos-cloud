@@ -3,8 +3,27 @@
 # (and the PlayOS test image) before using HTTPS on the LAN.
 {$PROXY_DOMAIN} {
 	encode zstd gzip
-	reverse_proxy keycloak:8080 {
-		header_up X-Forwarded-Proto {scheme}
+	handle /realms/* {
+		reverse_proxy keycloak:8080 {
+			header_up X-Forwarded-Proto {scheme}
+		}
 	}
+	handle /resources/* {
+		reverse_proxy keycloak:8080 {
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+	handle /admin/* {
+		reverse_proxy keycloak:8080 {
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+	handle /api/* {
+		reverse_proxy accountd:8080
+	}
+	handle /healthz {
+		reverse_proxy accountd:8080
+	}
+	respond 404
 	tls internal
 }
