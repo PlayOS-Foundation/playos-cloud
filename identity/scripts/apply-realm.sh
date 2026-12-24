@@ -32,7 +32,16 @@ if [ "$(compose exec -T postgres psql -U keycloak -d keycloak -tAc "SELECT 1 FRO
     echo "FORCE_REALM_IMPORT=1: existing realm '$REALM_NAME' will be replaced (users/sessions removed)"
 fi
 
-echo "stopping Keycloak for a consistent realm import (if running)..."
+# Start Keycloak once on a fresh database so it creates the master realm and
+# bootstrap admin. `kc.sh import` (nonserver) initializes the master schema but
+# does not create the bootstrap admin; if Keycloak then starts with the master
+# realm already present, no admin would be created for apply-secrets.sh.
+echo "starting Keycloak to ensure the bootstrap admin exists..."
+compose up -d keycloak
+wait_for_keycloak_master
+admin_token >/dev/null
+
+echo "stopping Keycloak for a consistent realm import..."
 compose stop keycloak >/dev/null 2>&1 || true
 
 echo "importing realm '$REALM_NAME'..."

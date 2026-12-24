@@ -118,3 +118,18 @@ wait_for_keycloak() {
     echo "error: Keycloak discovery not ready at ${KC_HOSTNAME}${path}" >&2
     return 1
 }
+
+# Wait for the master realm only (used on a fresh database before the
+# playos realm has been imported, so server startup creates the bootstrap admin).
+wait_for_keycloak_master() {
+    local path="/realms/master/.well-known/openid-configuration"
+    local i
+    for i in $(seq 1 60); do
+        if [ "$(kc_probe GET "$path" -o /dev/null -w '%{http_code}' --max-time 3 || true)" = "200" ]; then
+            return 0
+        fi
+        sleep 2
+    done
+    echo "error: Keycloak master discovery not ready at ${KC_HOSTNAME}${path}" >&2
+    return 1
+}
