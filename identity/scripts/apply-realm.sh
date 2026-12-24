@@ -10,6 +10,8 @@ load_env
 load_defaults
 
 "$SCRIPT_DIR/render-realm.sh"
+mkdir -p "$IDENTITY_DIR/realm/export"
+chmod 0777 "$IDENTITY_DIR/realm/export" 2>/dev/null || true
 
 case "$REALM_NAME" in
     ''|*[!a-zA-Z0-9_-]*)
