@@ -13,7 +13,7 @@ load_defaults
 mkdir -p "$IDENTITY_DIR/realm/export"
 # Keycloak's container runs as uid 1000; CI runners often use another uid, so
 # make the bind-mounted export directory writable by the container user.
-chmod 0777 "$IDENTITY_DIR/realm/export"
+chmod 0777 "$IDENTITY_DIR/realm/export" 2>/dev/null || true
 rm -f "$IDENTITY_DIR/realm/export/playos-realm.json"
 
 export_log="$(mktemp)"
