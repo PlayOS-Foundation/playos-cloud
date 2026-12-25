@@ -113,6 +113,12 @@ body#keycloak-bg.playos-auth::before {
   grid-template-areas: none;
 }
 
+/* Registration needs a wider canvas than the sign-in card. */
+.pf-v5-c-login__container.playos-container:has(#kc-register-form) {
+  width: min(100%, 640px);
+  max-width: 640px;
+}
+
 /* ── Header / brand ─────────────────────────────────────────────────── */
 .pf-v5-c-login__header.playos-header {
   margin: 0;
@@ -628,6 +634,32 @@ a:focus-visible {
   content: "·";
   margin-left: 10px;
   color: var(--playos-text-muted);
+}
+
+/* Registration: use the wider card for paired fields on desktop. */
+@media (min-width: 760px) {
+  #kc-register-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 16px;
+    align-items: start;
+  }
+
+  #kc-register-form > .pf-v5-c-form__group {
+    grid-column: 1 / -1;
+  }
+
+  #kc-register-form > .pf-v5-c-form__group:has(#password),
+  #kc-register-form > .pf-v5-c-form__group:has(#password-confirm),
+  #kc-register-form > .pf-v5-c-form__group:has(#firstName),
+  #kc-register-form > .pf-v5-c-form__group:has(#lastName) {
+    grid-column: auto;
+  }
+
+  #kc-register-form > #kc-form-buttons,
+  #kc-register-form > .pf-v5-c-form__group.pf-v5-c-login__main-footer-band {
+    grid-column: 1 / -1;
+  }
 }
 
 /* ── Small screens ──────────────────────────────────────────────────── */
