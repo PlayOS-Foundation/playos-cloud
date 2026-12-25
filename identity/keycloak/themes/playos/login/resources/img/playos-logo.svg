@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="PlayOS">
+  <defs>
+    <linearGradient id="playos-g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8fdcff"/>
+      <stop offset="0.5" stop-color="#38b6ff"/>
+      <stop offset="1" stop-color="#8ea6ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="44" height="44" rx="12" fill="url(#playos-g)"/>
+  <rect x="2.5" y="2.5" width="43" height="43" rx="11.5" fill="none" stroke="#ffffff" stroke-opacity="0.28"/>
+  <path d="M18.5 14.5v19l16-9.5z" fill="#041226"/>
+</svg>

@@ -1,6 +1,7 @@
 {
   "realm": "${REALM_NAME}",
   "displayName": "${REALM_DISPLAY_NAME}",
+  "loginTheme": "playos",
   "defaultSignatureAlgorithm": "RS256",
   "revokeRefreshToken": true,
   "refreshTokenMaxReuse": 0,

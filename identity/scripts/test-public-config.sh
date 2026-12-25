@@ -75,6 +75,46 @@ jq -e '
     && ok "rendered realm hardening fields are present" \
     || bad "rendered realm hardening fields missing/incorrect"
 
+jq -e '.loginTheme == "playos"' "$tmpdir/rendered.json" >/dev/null \
+    && ok "rendered realm uses the playos login theme" \
+    || bad "rendered realm does not set loginTheme=playos"
+
+# ── PlayOS login theme assets (OpenXMB palette) ──────────────────────────
+theme_dir="$IDENTITY_DIR/keycloak/themes/playos/login"
+for f in \
+    theme.properties \
+    template.ftl \
+    footer.ftl \
+    messages/messages_en.properties \
+    resources/css/playos.css \
+    resources/img/playos-logo.svg \
+    resources/fonts/SpaceGrotesk-SemiBold.ttf \
+    resources/fonts/SpaceGrotesk-Bold.ttf \
+    resources/fonts/IBMPlexSans-Regular.ttf \
+    resources/fonts/IBMPlexSans-Medium.ttf \
+    resources/fonts/IBMPlexSans-SemiBold.ttf; do
+    if [ -s "$theme_dir/$f" ]; then
+        ok "theme asset: $f"
+    else
+        bad "theme asset missing: $f"
+    fi
+done
+if grep -q '^parent=keycloak.v2$' "$theme_dir/theme.properties" && grep -q 'css/playos.css' "$theme_dir/theme.properties"; then
+    ok "playos theme inherits keycloak.v2 and loads playos.css"
+else
+    bad "playos theme.properties must inherit keycloak.v2 and include css/playos.css"
+fi
+if grep -q 'playos-brand' "$theme_dir/template.ftl" && grep -q 'playos-logo.svg' "$theme_dir/template.ftl" && grep -q 'playos.css' "$theme_dir/theme.properties"; then
+    ok "playos login template renders the PlayOS brand"
+else
+    bad "playos login template does not render the PlayOS brand"
+fi
+if grep -q 'playos-card' "$theme_dir/resources/css/playos.css" && grep -q 'Space Grotesk' "$theme_dir/resources/css/playos.css" && grep -q 'IBM Plex Sans' "$theme_dir/resources/css/playos.css"; then
+    ok "playos.css uses the shell palette/typography tokens"
+else
+    bad "playos.css missing PlayOS shell styling"
+fi
+
 echo
 if [ "$fail" -ne 0 ]; then
     echo "public config checks FAILED" >&2

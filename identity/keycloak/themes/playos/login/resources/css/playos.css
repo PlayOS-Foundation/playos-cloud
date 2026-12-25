@@ -1,0 +1,663 @@
+/* PlayOS login theme — OpenXMB palette, glass surfaces, Space Grotesk + IBM Plex Sans. */
+
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("../fonts/SpaceGrotesk-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("../fonts/SpaceGrotesk-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("../fonts/IBMPlexSans-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("../fonts/IBMPlexSans-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("../fonts/IBMPlexSans-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --playos-bg-deep: #06142e;
+  --playos-bg-mid: #0b2550;
+  --playos-surface: rgba(8, 24, 52, 0.72);
+  --playos-surface-strong: rgba(12, 32, 66, 0.9);
+  --playos-text: #edf3fb;
+  --playos-text-dim: #aebdd1;
+  --playos-text-muted: #8296b1;
+  --playos-cyan: #5cc8ff;
+  --playos-cyan-strong: #38b6ff;
+  --playos-blue: #90cfff;
+  --playos-violet: #a7a8ff;
+  --playos-outline: rgba(144, 207, 255, 0.2);
+  --playos-outline-strong: rgba(144, 207, 255, 0.34);
+  --playos-danger: #ff9d9d;
+  --playos-danger-border: rgba(255, 120, 120, 0.4);
+  --playos-radius: 14px;
+  --playos-card-radius: 24px;
+}
+
+html.playos-html,
+html.playos-html body {
+  min-height: 100%;
+}
+
+body#keycloak-bg.playos-auth {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse 70% 55% at 18% -10%, rgba(56, 182, 255, 0.24), transparent 62%),
+    radial-gradient(ellipse 60% 55% at 88% 8%, rgba(142, 166, 255, 0.18), transparent 64%),
+    radial-gradient(ellipse 70% 55% at 50% 112%, rgba(56, 182, 255, 0.14), transparent 62%),
+    linear-gradient(160deg, #071936 0%, #06142e 46%, #040e20 100%);
+  background-attachment: fixed;
+  color: var(--playos-text);
+  font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+body#keycloak-bg.playos-auth::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(144, 207, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(144, 207, 255, 0.035) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, #000 0%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, #000 0%, transparent 78%);
+}
+
+/* ── Layout ─────────────────────────────────────────────────────────── */
+.pf-v5-c-login.playos-login {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  width: 100%;
+  min-height: 100vh;
+  padding: 34px 16px 40px;
+  box-sizing: border-box;
+}
+
+.pf-v5-c-login__container.playos-container {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 22px;
+  width: min(100%, 480px);
+  max-width: 480px;
+  margin: 0 auto;
+  grid-template-columns: none;
+  grid-template-areas: none;
+}
+
+/* ── Header / brand ─────────────────────────────────────────────────── */
+.pf-v5-c-login__header.playos-header {
+  margin: 0;
+  padding: 0;
+  text-align: center;
+}
+
+.playos-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 13px;
+  padding: 9px 20px 9px 12px;
+  border: 1px solid rgba(144, 207, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(7, 22, 48, 0.62);
+  box-shadow: 0 14px 34px -22px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  text-decoration: none;
+  color: var(--playos-text);
+}
+
+.playos-logo {
+  display: block;
+  width: 46px;
+  height: 46px;
+  filter: drop-shadow(0 6px 14px rgba(56, 182, 255, 0.35));
+}
+
+.playos-brand-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1;
+}
+
+.playos-brand-name {
+  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+  font-weight: 700;
+  font-size: 25px;
+  letter-spacing: -0.03em;
+  color: #f4f9ff;
+}
+
+.playos-brand-accent {
+  color: var(--playos-cyan);
+}
+
+.playos-brand-sub {
+  margin-top: 4px;
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--playos-text-muted);
+}
+
+/* ── Card ───────────────────────────────────────────────────────────── */
+.pf-v5-c-login__main.playos-card {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--playos-outline);
+  border-radius: var(--playos-card-radius);
+  background: linear-gradient(165deg, rgba(15, 38, 76, 0.84), rgba(5, 17, 40, 0.94));
+  box-shadow:
+    0 34px 90px -36px rgba(0, 0, 0, 0.95),
+    0 0 0 1px rgba(56, 182, 255, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  color: var(--playos-text);
+}
+
+.pf-v5-c-login__main.playos-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(92, 200, 255, 0.7), transparent);
+  pointer-events: none;
+}
+
+.pf-v5-c-login__main-header.playos-card-header {
+  display: block;
+  padding: 30px 32px 6px;
+  border: 0;
+}
+
+#kc-page-title {
+  margin: 0;
+  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: #f4f9ff;
+}
+
+.pf-v5-c-login__main-body.playos-card-body {
+  padding: 12px 32px 30px;
+  background: transparent;
+}
+
+.pf-v5-c-login__main-footer {
+  padding: 0 32px 16px;
+  background: transparent;
+}
+
+.pf-v5-c-login__main-footer:empty {
+  display: none;
+}
+
+/* ── Required-fields hint ───────────────────────────────────────────── */
+.subtitle,
+.pf-v5-c-helper-text__item-text {
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 12.5px;
+  color: var(--playos-text-muted);
+}
+
+.pf-v5-u-mb-md-on-md {
+  margin-bottom: 18px;
+}
+
+.pf-v5-c-form__label-required {
+  color: var(--playos-cyan);
+  font-weight: 600;
+}
+
+/* ── Form fields ────────────────────────────────────────────────────── */
+.pf-v5-c-form__group {
+  margin-bottom: 16px;
+}
+
+.pf-v5-c-form__label {
+  display: inline-block;
+  margin-bottom: 6px;
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--playos-text-dim);
+}
+
+.pf-v5-c-form__label-text {
+  color: inherit;
+}
+
+.pf-v5-c-form-control {
+  --pf-v5-c-form-control--BackgroundColor: rgba(4, 14, 32, 0.72);
+  --pf-v5-c-form-control--Color: var(--playos-text);
+  --pf-v5-c-form-control--BorderTopColor: var(--playos-outline);
+  --pf-v5-c-form-control--BorderRightColor: var(--playos-outline);
+  --pf-v5-c-form-control--BorderBottomColor: var(--playos-outline);
+  --pf-v5-c-form-control--BorderLeftColor: var(--playos-outline);
+  --pf-v5-c-form-control--focus--BorderBottomColor: var(--playos-cyan);
+  --pf-v5-c-form-control--focus--after--BorderBottomColor: var(--playos-cyan);
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  height: auto;
+  padding: 0;
+  border: 1px solid var(--playos-outline) !important;
+  border-radius: 12px !important;
+  background: rgba(4, 14, 32, 0.72) !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.pf-v5-c-form-control::before,
+.pf-v5-c-form-control::after {
+  border: 0 !important;
+  content: none !important;
+}
+
+.pf-v5-c-form-control > input,
+.pf-v5-c-form-control > select,
+.pf-v5-c-form-control > textarea {
+  min-height: 46px;
+  height: 46px;
+  padding: 11px 14px !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--playos-text) !important;
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 15px;
+  line-height: 1.4;
+  caret-color: var(--playos-cyan);
+}
+
+.pf-v5-c-form-control > input::placeholder,
+.pf-v5-c-form-control > textarea::placeholder {
+  color: rgba(160, 180, 205, 0.55);
+}
+
+.pf-v5-c-form-control:focus-within {
+  border-color: var(--playos-cyan) !important;
+  background: rgba(5, 18, 40, 0.9) !important;
+  box-shadow: 0 0 0 3px rgba(56, 182, 255, 0.16), inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.pf-v5-c-form-control.pf-m-error {
+  border-color: var(--playos-danger-border) !important;
+}
+
+.pf-v5-c-form-control > input[disabled],
+.pf-v5-c-form-control > input[readonly] {
+  color: var(--playos-text-dim) !important;
+  cursor: not-allowed;
+}
+
+/* Password visibility control */
+.pf-v5-c-input-group {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  border: 0;
+}
+
+.pf-v5-c-input-group__item {
+  display: flex;
+  min-width: 0;
+}
+
+.pf-v5-c-input-group__item.pf-m-fill {
+  flex: 1 1 auto;
+}
+
+.pf-v5-c-button.pf-m-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0;
+  border: 1px solid var(--playos-outline) !important;
+  border-radius: 12px !important;
+  background: rgba(4, 14, 32, 0.72) !important;
+  color: var(--playos-text-dim) !important;
+  box-shadow: none !important;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.pf-v5-c-button.pf-m-control:hover {
+  border-color: var(--playos-outline-strong) !important;
+  background: rgba(12, 34, 68, 0.9) !important;
+  color: var(--playos-text) !important;
+}
+
+.pf-v5-c-button.pf-m-control:focus-visible {
+  outline: 3px solid rgba(144, 207, 255, 0.4);
+  outline-offset: 2px;
+}
+
+/* Validation messages */
+.pf-v5-c-helper-text,
+#input-error-container-password,
+#input-error-container-password-confirm,
+[id^="input-error-container-"] {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--playos-danger);
+}
+
+.pf-v5-c-helper-text__item.pf-m-error,
+.kc-feedback-text {
+  color: var(--playos-danger);
+  font-family: "IBM Plex Sans", sans-serif;
+}
+
+.pf-v5-c-helper-text__item-text.pf-m-error {
+  color: var(--playos-danger);
+}
+
+/* ── Alerts ─────────────────────────────────────────────────────────── */
+.pf-v5-c-alert {
+  margin-bottom: 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--playos-outline);
+  border-radius: 12px;
+  background: rgba(8, 26, 54, 0.72);
+  color: var(--playos-text);
+  font-size: 13.5px;
+}
+
+.pf-v5-c-alert.pf-m-danger {
+  border-color: var(--playos-danger-border);
+  background: rgba(255, 90, 90, 0.1);
+  color: #ffd9d9;
+}
+
+.pf-v5-c-alert.pf-m-warning {
+  border-color: rgba(255, 196, 110, 0.4);
+  background: rgba(255, 196, 110, 0.1);
+  color: #ffe6bd;
+}
+
+.pf-v5-c-alert.pf-m-success {
+  border-color: rgba(120, 235, 190, 0.4);
+  background: rgba(120, 235, 190, 0.1);
+  color: #d6fff0;
+}
+
+.pf-v5-c-alert.pf-m-info {
+  border-color: var(--playos-outline-strong);
+  background: rgba(56, 182, 255, 0.1);
+  color: #d6ecff;
+}
+
+.pf-v5-c-alert__icon {
+  color: inherit;
+  margin-right: 8px;
+}
+
+.pf-v5-c-alert__title {
+  font-weight: 600;
+  color: inherit;
+}
+
+.pf-v5-c-alert__description {
+  color: inherit;
+  opacity: 0.9;
+}
+
+/* ── Buttons / links ────────────────────────────────────────────────── */
+#kc-form-buttons {
+  margin-top: 8px;
+}
+
+.pf-v5-c-button.pf-m-primary,
+input[type="submit"].pf-v5-c-button.pf-m-primary,
+button[type="submit"].pf-v5-c-button.pf-m-primary {
+  width: 100%;
+  min-height: 50px;
+  padding: 0 18px;
+  border: 0 !important;
+  border-radius: 12px !important;
+  background: linear-gradient(135deg, #2ea8ff 0%, #5cc8ff 55%, #9fb8ff 100%) !important;
+  color: #041226 !important;
+  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  box-shadow: 0 14px 32px -14px rgba(56, 182, 255, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.38);
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pf-v5-c-button.pf-m-primary:hover,
+input[type="submit"].pf-v5-c-button.pf-m-primary:hover,
+button[type="submit"].pf-v5-c-button.pf-m-primary:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow: 0 18px 38px -14px rgba(56, 182, 255, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+
+.pf-v5-c-button.pf-m-primary:active {
+  transform: translateY(0);
+  filter: brightness(0.98);
+}
+
+.pf-v5-c-button.pf-m-primary:focus-visible {
+  outline: 3px solid rgba(144, 207, 255, 0.5);
+  outline-offset: 2px;
+}
+
+.pf-v5-c-button.pf-m-secondary,
+.pf-v5-c-button.pf-m-link {
+  border-radius: 12px;
+  border: 1px solid var(--playos-outline);
+  background: rgba(8, 24, 52, 0.6);
+  color: var(--playos-blue);
+  font-family: "IBM Plex Sans", sans-serif;
+  font-weight: 500;
+}
+
+.pf-v5-c-button.pf-m-secondary:hover,
+.pf-v5-c-button.pf-m-link:hover {
+  border-color: var(--playos-outline-strong);
+  background: rgba(14, 38, 76, 0.8);
+  color: #e2f4ff;
+}
+
+a {
+  color: var(--playos-blue);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+a:hover {
+  color: #d9efff;
+  text-decoration: underline;
+}
+
+a:focus-visible {
+  outline: 2px solid rgba(144, 207, 255, 0.55);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ── Footer band (back to login / register link) ────────────────────── */
+.pf-v5-c-form__group.pf-v5-c-login__main-footer-band {
+  margin: 22px 0 0;
+  padding: 16px 0 0;
+  border-top: 1px solid rgba(144, 207, 255, 0.12);
+  border-radius: 0;
+  background: transparent;
+}
+
+.pf-v5-c-login__main-footer-band-item {
+  text-align: center;
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 13.5px;
+  color: var(--playos-text-muted);
+}
+
+.pf-v5-c-login__main-footer-band-item a {
+  color: var(--playos-cyan);
+  font-weight: 500;
+}
+
+#kc-registration-container {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(144, 207, 255, 0.12);
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--playos-text-muted);
+}
+
+#kc-registration-container a {
+  color: var(--playos-cyan);
+  font-weight: 500;
+}
+
+/* Checkbox (remember me) */
+.pf-v5-c-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pf-v5-c-check__input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--playos-cyan);
+}
+
+.pf-v5-c-check__label {
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 13px;
+  color: var(--playos-text-dim);
+}
+
+/* Social providers (when configured later) */
+.pf-v5-c-login__main-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pf-v5-c-login__main-footer-links-item-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border: 1px solid var(--playos-outline);
+  border-radius: 12px;
+  background: rgba(8, 24, 52, 0.55);
+  color: var(--playos-text-dim);
+  font-size: 13px;
+}
+
+.pf-v5-c-login__main-footer-links-item-link:hover {
+  border-color: var(--playos-outline-strong);
+  background: rgba(14, 38, 76, 0.8);
+  color: var(--playos-text);
+}
+
+/* ── Theme footer ───────────────────────────────────────────────────── */
+.playos-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+  font-family: "IBM Plex Sans", sans-serif;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--playos-text-muted);
+  text-align: center;
+}
+
+.playos-footer-mark {
+  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--playos-blue);
+}
+
+.playos-footer > :first-child::after {
+  content: "·";
+  margin-left: 10px;
+  color: var(--playos-text-muted);
+}
+
+/* ── Small screens ──────────────────────────────────────────────────── */
+@media (max-width: 560px) {
+  .pf-v5-c-login.playos-login {
+    padding: 22px 12px 28px;
+  }
+
+  .pf-v5-c-login__main-header.playos-card-header {
+    padding: 24px 20px 4px;
+  }
+
+  .pf-v5-c-login__main-body.playos-card-body {
+    padding: 10px 20px 24px;
+  }
+
+  #kc-page-title {
+    font-size: 24px;
+  }
+
+  .playos-brand {
+    padding: 8px 16px 8px 10px;
+  }
+
+  .playos-brand-name {
+    font-size: 22px;
+  }
+
+  .playos-logo {
+    width: 40px;
+    height: 40px;
+  }
+}

@@ -25,7 +25,7 @@ realm_patch="$(jq -c '{
     bruteForceProtected, failureFactor, waitIncrementSeconds,
     quickLoginCheckMilliSeconds, maxFailureWaitSeconds, maxDeltaTimeSeconds,
     passwordPolicy, verifyEmail, resetPasswordAllowed, registrationAllowed,
-    loginWithEmailAllowed, sslRequired
+    loginWithEmailAllowed, sslRequired, loginTheme
 }' "$rendered")"
 web_patch="$(jq -c '.clients[] | select(.clientId=="playos-web") | {redirectUris, webOrigins}' "$rendered")"
 

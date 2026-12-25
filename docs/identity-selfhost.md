@@ -29,6 +29,7 @@ identity/
   docker-compose.yml         postgres, keycloak, keycloak-tools, accountd, web, caddy
   proxy/Caddyfile            public ACME HTTPS (single `PROXY_DOMAIN`; /admin + /realms/master blocked)
   proxy/Caddyfile.lan        LAN-only HTTPS with internal CA (two-host LAN rehearsal)
+  keycloak/themes/playos/    custom login/registration theme (OpenXMB palette, Space Grotesk + IBM Plex Sans)
   realm/playos-realm.json    committed realm template (no secrets, no generated ids/keys)
   realm/rendered/            git-ignored rendered realm
   realm/export/              git-ignored live export used by drift checks
@@ -496,6 +497,17 @@ Each realm gets its own users, clients, signing keys (generated at import), and 
 claim. Use separate social IdP credentials per tenant in production; the default render
 reuses the `.env` values. The reference and tenant realms are isolated: a token from one
 realm has that realm's `iss` and `tenant` only.
+
+## Login / registration theme (PlayOS)
+
+The realm uses `loginTheme: "playos"`. The theme lives in
+`identity/keycloak/themes/playos/login` and inherits `keycloak.v2`, overriding the brand
+header, footer and styles to match the OpenXMB shell (deep-blue glass card, cyan focus
+accent, Space Grotesk display and IBM Plex Sans body fonts, PlayOS mark). `docker-compose.yml`
+mounts it read-only at `/opt/keycloak/themes/playos`; Keycloak loads it on restart.
+`render-realm.sh` copies `loginTheme` into the rendered realm, and
+`update-public-origin.sh` applies it to a live realm without touching users. Theme files
+are validated by `scripts/test-public-config.sh` and the identity CI workflow.
 
 ## Backup and upgrade
 
