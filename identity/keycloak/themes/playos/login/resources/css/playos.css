@@ -400,6 +400,25 @@ body#keycloak-bg.playos-auth::before {
   mask: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yIDEyczMuNS03IDEwLTcgMTAgNyAxMCA3LTMuNSA3LTEwIDctMTAtNy0xMC03eiIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjMiLz48L3N2Zz4=") center / contain no-repeat;
 }
 
+.pf-v5-c-button::after,
+.pf-v5-c-button.pf-m-control::after,
+.pf-v5-c-button.pf-m-control:hover::after,
+.pf-v5-c-button.pf-m-control:focus::after,
+.pf-v5-c-button.pf-m-control:active::after {
+  display: none !important;
+  content: none !important;
+  border: 0 !important;
+}
+
+.pf-v5-c-input-group > * + * {
+  border-inline-start: 0 !important;
+}
+
+.pf-v5-c-input-group__item,
+.pf-v5-c-input-group__item:where(:not(:first-child)) {
+  margin-inline-start: 0 !important;
+}
+
 .pf-v5-c-button.pf-m-control:has(> i.fa-eye-slash)::before {
   -webkit-mask-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0xNy45NCAxNy45NEExMC45NCAxMC45NCAwIDAgMSAxMiAxOWMtNi41IDAtMTAtNy0xMC03YTIxLjggMjEuOCAwIDAgMSA1LjA2LTUuOTRNOS45IDQuMjRBMTAuOSAxMC45IDAgMCAxIDEyIDVjNi41IDAgMTAgNyAxMCA3YTIxLjggMjEuOCAwIDAgMS0zLjE2IDQuMTlNMTQuMTIgMTQuMTJhMyAzIDAgMSAxLTQuMjQtNC4yNCIvPjxsaW5lIHgxPSIxIiB5MT0iMSIgeDI9IjIzIiB5Mj0iMjMiLz48L3N2Zz4=");
   mask-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0xNy45NCAxNy45NEExMC45NCAxMC45NCAwIDAgMSAxMiAxOWMtNi41IDAtMTAtNy0xMC03YTIxLjggMjEuOCAwIDAgMSA1LjA2LTUuOTRNOS45IDQuMjRBMTAuOSAxMC45IDAgMCAxIDEyIDVjNi41IDAgMTAgNyAxMCA3YTIxLjggMjEuOCAwIDAgMS0zLjE2IDQuMTlNMTQuMTIgMTQuMTJhMyAzIDAgMSAxLTQuMjQtNC4yNCIvPjxsaW5lIHgxPSIxIiB5MT0iMSIgeDI9IjIzIiB5Mj0iMjMiLz48L3N2Zz4=");
