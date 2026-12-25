@@ -46,7 +46,7 @@
     </#if>
     <#if properties.styles?has_content>
         <#list properties.styles?split(' ') as style>
-            <link href="${url.resourcesPath}/${style}" rel="stylesheet" />
+            <link href="${url.resourcesPath}/${style}?v=${properties.themeVersion!}" rel="stylesheet" />
         </#list>
     </#if>
     <script type="importmap">
