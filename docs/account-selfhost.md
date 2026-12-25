@@ -13,10 +13,10 @@ The account layer has two pieces:
    `/run/playos/account.sock` (shell/tooling) and per-game `PLAYOS_ACCOUNT_FD`
    socketpairs.
 
-The deployed stack is the same HTTPS origin for both pieces, e.g.
-`https://playosuniverse.com`:
+The deployed stack uses the same HTTPS origin for both pieces, e.g.
+`https://auth.playos.dev` (Sprint 103 public deployment):
 
-- `/realms/*`, `/resources/*`, `/admin/*` → Keycloak
+- `/realms/*`, `/resources/*` → Keycloak (the public Caddyfile blocks `/realms/master/*` and `/admin/*`)
 - `/api/*`, `/healthz` → account service
 
 `identity/proxy/Caddyfile` and `identity/proxy/Caddyfile.lan` implement these
@@ -28,9 +28,9 @@ In `playos-cloud/identity/.env` (copy `.env.example` first), set at least:
 
 ```sh
 ACCOUNT_DB_PASSWORD=strong-account-db-password
-PLAYOS_TENANTS="playos=https://playosuniverse.com/realms/playos"
+PLAYOS_TENANTS="playos=https://auth.playos.dev/realms/playos|http://keycloak:8080/realms/playos/protocol/openid-connect/certs"
 PLAYOS_ALLOWED_CLIENTS=playos-device
-PLAYOS_TICKET_ISSUER=https://playosuniverse.com
+PLAYOS_TICKET_ISSUER=https://auth.playos.dev
 PLAYOS_TICKET_KEYS='{"k1":"<base64url 32-byte Ed25519 seed>"}'
 PLAYOS_TICKET_ACTIVE_KID=k1
 ```
@@ -107,11 +107,11 @@ Configuration files under `/data/config/` (optional, 0644):
 
 | File | Default | Purpose |
 |---|---|---|
-| `universe-url` | `https://playosuniverse.com` | public base URL; issuer = `<url>/realms/<realm>`, API = `<url>/api/v1`; HTTPS only |
+| `universe-url` | `https://playosuniverse.com` | public base URL; issuer = `<url>/realms/<realm>`, API = `<url>/api/v1`; HTTPS only (public PlayOS deployment: `https://auth.playos.dev`) |
 | `universe-realm` | `playos` | Keycloak realm |
 | `universe-tenant` | `playos` | expected `tenant` claim / ticket tenant |
-| `universe-activate-url` | empty | friendly activation URL shown to the user (e.g. `https://playos.lan:8443/activate` served by the `web` BFF; it redirects to Keycloak's verification page); empty uses Keycloak `verification_uri` |
-| `universe-ca-bundle` | `/etc/ssl/certs/ca-certificates.crt` | CA bundle for TLS (use a LAN internal CA here; verification is never disabled) |
+| `universe-activate-url` | empty | friendly activation URL shown to the user (e.g. `https://auth.playos.dev/activate` served by the `web` BFF; it redirects to Keycloak's verification page); empty uses Keycloak `verification_uri` |
+| `universe-ca-bundle` | `/etc/ssl/certs/ca-certificates.crt` | CA bundle for TLS (public deployments use the system CA bundle; LAN rehearsals may point at the internal CA; verification is never disabled) |
 
 On first start the daemon creates `/data/system/account/` (0700) and
 `/data/system/account/account.key` (32 random bytes, 0600). Refresh tokens are

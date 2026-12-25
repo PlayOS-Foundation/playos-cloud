@@ -60,6 +60,14 @@ _load_env_file()
 KEYCLOAK_BASE = os.environ.get("KEYCLOAK_BASE", "").rstrip("/") or (
     "http://localhost:" + os.environ.get("KEYCLOAK_PORT", "8080")
 )
+# Sprint 103: public deployments block /admin/* at Caddy, so admin API calls
+# may target the host-local Keycloak listener with the public Host header while
+# discovery/browser flows keep using KEYCLOAK_BASE.
+KEYCLOAK_ADMIN_BASE = (
+    os.environ.get("KEYCLOAK_ADMIN_BASE", "").rstrip("/") or KEYCLOAK_BASE
+)
+KEYCLOAK_ADMIN_HOST = os.environ.get("KEYCLOAK_ADMIN_HOST", "").strip()
+PLAYOS_WEB_ORIGIN = os.environ.get("PLAYOS_WEB_ORIGIN", "").rstrip("/")
 REALM = os.environ.get("REALM_NAME", "playos")
 TENANT = os.environ.get("PLAYOS_TENANT", "playos")
 SECOND_REALM = os.environ.get("SECOND_REALM", "")
@@ -82,7 +90,7 @@ DEFAULT_USER = "s27-default"
 DEFAULT_EMAIL = "s27-default@example.com"
 DEFAULT_PASS = os.environ.get("S27_DEFAULT_PASSWORD", "S27-Default-Pass-1!")
 
-WEB_REDIRECT_URI = "http://localhost:3000/auth/callback"
+WEB_REDIRECT_URI = (PLAYOS_WEB_ORIGIN or "http://localhost:3000") + "/auth/callback"
 REQUIRED_CLAIMS = (
     "sub",
     "email",
@@ -104,7 +112,12 @@ class CaptureRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Follow redirects inside Keycloak, but capture redirects that leave it."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not newurl.startswith(KEYCLOAK_BASE):
+        # Follow only Keycloak's own realm/resource endpoints. The public
+        # deployment shares one hostname with the BFF, so a redirect to
+        # https://auth.playos.dev/auth/callback must be captured even though it
+        # shares the KEYCLOAK_BASE prefix.
+        if not (newurl.startswith(KEYCLOAK_BASE + "/realms/") or
+                newurl.startswith(KEYCLOAK_BASE + "/resources/")):
             raise StopRedirect(newurl, code)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -161,9 +174,11 @@ def http_request(method, url, data=None, token=None, form=False, opener=None, he
         return exc.code, exc.read()
 
 
-def json_request(method, url, data=None, token=None, form=False, opener=None):
+def json_request(method, url, data=None, token=None, form=False, opener=None,
+                 headers=None):
     status, raw = http_request(
-        method, url, data=data, token=token, form=form, opener=opener
+        method, url, data=data, token=token, form=form, opener=opener,
+        headers=headers,
     )
     try:
         parsed = json.loads(raw.decode()) if raw else None
@@ -177,6 +192,16 @@ class AdminClient:
         self._token = ""
         self._exp = 0.0
 
+    @staticmethod
+    def headers():
+        if not KEYCLOAK_ADMIN_HOST:
+            return None
+        return {
+            "Host": KEYCLOAK_ADMIN_HOST,
+            "X-Forwarded-Proto": "https",
+            "X-Forwarded-Host": KEYCLOAK_ADMIN_HOST,
+        }
+
     def token(self):
         if self._token and time.time() < self._exp:
             return self._token
@@ -187,7 +212,7 @@ class AdminClient:
             )
         status, body = json_request(
             "POST",
-            f"{KEYCLOAK_BASE}/realms/master/protocol/openid-connect/token",
+            f"{KEYCLOAK_ADMIN_BASE}/realms/master/protocol/openid-connect/token",
             data={
                 "username": ADMIN_USER,
                 "password": ADMIN_PASS,
@@ -195,6 +220,7 @@ class AdminClient:
                 "client_id": "admin-cli",
             },
             form=True,
+            headers=self.headers(),
         )
         assert status == 200 and "access_token" in body, f"admin token failed: {status}"
         self._token = body["access_token"]
@@ -203,10 +229,11 @@ class AdminClient:
 
     def api(self, method, path, data=None, realm=None):
         target = REALM if realm is None else realm
-        base = f"{KEYCLOAK_BASE}/admin/realms"
+        base = f"{KEYCLOAK_ADMIN_BASE}/admin/realms"
         if target:
             base += f"/{urllib.parse.quote(target)}"
-        return json_request(method, base + path, data=data, token=self.token())
+        return json_request(method, base + path, data=data, token=self.token(),
+                            headers=self.headers())
 
     def ensure_user(self, username, email, password, roles=(), realm=None):
         target = realm or REALM
@@ -697,6 +724,44 @@ class RegistrationClientTests(unittest.TestCase):
                 form=True,
             )
             self.assertEqual(status, 200, f"service account token failed: {status}")
+
+
+class RealmHardeningTests(unittest.TestCase):
+    """Sprint 103 public baseline: brute-force/password policy + origin-only client."""
+
+    def test_realm_hardening_fields(self):
+        status, realm = ADMIN.api("GET", "", realm=REALM)
+        self.assertEqual(status, 200, f"realm lookup failed: {status}")
+        self.assertTrue(realm.get("registrationAllowed"))
+        self.assertTrue(realm.get("bruteForceProtected"))
+        self.assertEqual(realm.get("failureFactor"), 10)
+        self.assertEqual(realm.get("passwordPolicy"), "length(10)")
+        self.assertFalse(realm.get("verifyEmail"))
+        self.assertFalse(realm.get("resetPasswordAllowed"))
+        self.assertEqual(realm.get("sslRequired"), "external")
+
+    def test_web_client_matches_configured_origin(self):
+        status, clients = ADMIN.api(
+            "GET", "/clients?clientId=playos-web", realm=REALM
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(clients, "playos-web client missing")
+        client = clients[0]
+        redirect_uris = client.get("redirectUris") or []
+        web_origins = client.get("webOrigins") or []
+        if not PLAYOS_WEB_ORIGIN:
+            self.skipTest("PLAYOS_WEB_ORIGIN not configured")
+        self.assertIn(f"{PLAYOS_WEB_ORIGIN}/auth/callback", redirect_uris)
+        self.assertIn(PLAYOS_WEB_ORIGIN, web_origins)
+        if "localhost" not in PLAYOS_WEB_ORIGIN and "127.0.0.1" not in PLAYOS_WEB_ORIGIN:
+            self.assertFalse(
+                [u for u in redirect_uris if "localhost" in u or "127.0.0.1" in u],
+                f"localhost redirect URI present on public client: {redirect_uris}",
+            )
+            self.assertFalse(
+                [u for u in web_origins if "localhost" in u or "127.0.0.1" in u],
+                f"localhost web origin present on public client: {web_origins}",
+            )
 
 
 class SocialIdpTests(unittest.TestCase):

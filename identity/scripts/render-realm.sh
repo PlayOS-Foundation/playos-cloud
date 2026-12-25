@@ -28,18 +28,36 @@ fi
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
 
+# Localhost redirects are only kept for local development (or when explicitly
+# allowed). Public deployments (Sprint 103) must not expose localhost redirect
+# URIs/web origins on the public playos-web client.
+allow_localhost=false
+case "$PLAYOS_WEB_ORIGIN" in
+    http://localhost*|http://127.0.0.1*) allow_localhost=true ;;
+esac
+if [ "${PLAYOS_ALLOW_LOCALHOST_REDIRECT:-0}" = "1" ]; then
+    allow_localhost=true
+fi
+
 envsubst '${REALM_NAME} ${REALM_DISPLAY_NAME} ${PLAYOS_TENANT} ${PLAYOS_WEB_ORIGIN} ${GOOGLE_CLIENT_ID} ${GITHUB_CLIENT_ID}' \
     < "$template" > "$tmp"
 
 jq \
     --argjson google_enabled "$google_enabled" \
     --argjson github_enabled "$github_enabled" \
+    --argjson allow_localhost "$allow_localhost" \
     '
     (.clients[] | select(.clientId=="playos-web") | .redirectUris) |= unique
     | (.clients[] | select(.clientId=="playos-web") | .webOrigins) |= unique
+    | if $allow_localhost then .
+      else
+        (.clients[] | select(.clientId=="playos-web") | .redirectUris)
+          |= map(select(test("^https?://(localhost|127\\.0\\.0\\.1)([:/]|$)") | not))
+        | (.clients[] | select(.clientId=="playos-web") | .webOrigins)
+          |= map(select(test("^https?://(localhost|127\\.0\\.0\\.1)([:/]|$)") | not))
+      end
     | (.identityProviders[] | select(.alias=="google") | .enabled) = $google_enabled
     | (.identityProviders[] | select(.alias=="github") | .enabled) = $github_enabled
     ' "$tmp" > "$out"
-
 jq -e . "$out" >/dev/null
 echo "rendered realm '$REALM_NAME' (tenant '$PLAYOS_TENANT', web origin '$PLAYOS_WEB_ORIGIN') -> $out"

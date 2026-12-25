@@ -50,8 +50,11 @@ PostgreSQL, object storage (MinIO/S3-compatible), Redis, an auth server
 - Cross-cutting platform behavior belongs in `playos-spec`, not here.
 - The Sprint 27 identity reference deployment lives in `identity/` (Compose,
   realm template, render/apply/drift scripts, pinned `versions.lock`), with
-  contract tests in `tests/identity/` and the self-host/LAN guide in
-  `docs/identity-selfhost.md`. Sprint 25 adds the Go account service
+  contract tests in `tests/identity/` and the self-host/LAN/public guide in
+  `docs/identity-selfhost.md`. Sprint 103 public deployment (`auth.playos.dev`):
+  `identity/proxy/Caddyfile` (single host, `/admin` + `/realms/master` blocked),
+  `scripts/{public-preflight,update-public-origin,public-smoke,test-public-config}.sh`,
+  and the `KEYCLOAK_ADMIN_BASE`/`KEYCLOAK_ADMIN_HOST` contract-test seam. Sprint 25 adds the Go account service
   (`cmd/accountd`, `internal/`, `api/openapi.yaml`), the C99 `daemon/`
   (`playos-account`), the TLS mock (`cmd/mock`) and daemon/account tests under
   `tests/`; see `docs/account-selfhost.md`. Never commit `.env`, rendered

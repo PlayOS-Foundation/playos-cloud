@@ -1,19 +1,26 @@
-# Internet-facing/reference deployment: automatic HTTPS via ACME.
-{$PROXY_DOMAIN}, {$PLAYOS_WEB_DOMAIN} {
+# Internet-facing public deployment (Sprint 103): single public hostname with ACME HTTPS.
+# Serves the Foundation site/BFF, Keycloak realm endpoints and the account service.
+# The Keycloak admin console and master realm are deliberately NOT exposed publicly;
+# admin operations run on the host loopback (see docs/identity-selfhost.md).
+{$PROXY_DOMAIN} {
 	encode zstd gzip
+
+	# Keep admin and master-realm endpoints off the public internet.
+	@private_admin path /admin /admin/* /realms/master /realms/master/*
+	handle @private_admin {
+		respond "Not Found" 404
+	}
+
 	handle /realms/* {
 		reverse_proxy keycloak:8080 {
 			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
 		}
 	}
 	handle /resources/* {
 		reverse_proxy keycloak:8080 {
 			header_up X-Forwarded-Proto {scheme}
-		}
-	}
-	handle /admin/* {
-		reverse_proxy keycloak:8080 {
-			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
 		}
 	}
 	handle /api/* {

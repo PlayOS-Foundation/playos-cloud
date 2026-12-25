@@ -98,6 +98,9 @@ jobs:
       - name: Secret and pin scan
         run: ./identity/scripts/check-secrets.sh
 
+      - name: Public deployment config checks (Sprint 103)
+        run: ./identity/scripts/test-public-config.sh
+
       - name: Keycloak logs on failure
         if: failure()
         run: |

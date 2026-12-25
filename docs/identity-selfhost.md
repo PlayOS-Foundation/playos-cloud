@@ -27,8 +27,8 @@ identity/
   versions.lock              pinned images
   .env.example               every configurable value (copy to .env)
   docker-compose.yml         postgres, keycloak, keycloak-tools, accountd, web, caddy
-  proxy/Caddyfile            public ACME HTTPS
-  proxy/Caddyfile.lan        LAN-only HTTPS with internal CA
+  proxy/Caddyfile            public ACME HTTPS (single `PROXY_DOMAIN`; /admin + /realms/master blocked)
+  proxy/Caddyfile.lan        LAN-only HTTPS with internal CA (two-host LAN rehearsal)
   realm/playos-realm.json    committed realm template (no secrets, no generated ids/keys)
   realm/rendered/            git-ignored rendered realm
   realm/export/              git-ignored live export used by drift checks
@@ -53,13 +53,13 @@ git-ignored and must never be committed.
 | `KC_DB_PASSWORD` | yes | PostgreSQL `keycloak` user password |
 | `KC_BOOTSTRAP_ADMIN_USERNAME` / `KC_BOOTSTRAP_ADMIN_PASSWORD` | yes | Keycloak initial master admin (used by scripts unless `KC_ADMIN_*` is set) |
 | `KC_ADMIN_USERNAME` / `KC_ADMIN_PASSWORD` | yes | Optional dedicated admin for `apply-secrets.sh` after the bootstrap admin is retired/removed |
-| `PROXY_DOMAIN` | no | Public or LAN hostname served by Caddy (and Caddy `{$PROXY_DOMAIN}` env) |
+| `PROXY_DOMAIN` | no | Public or LAN hostname served by Caddy (Sprint 103 public default `auth.playos.dev`) |
 | `PLAYOS_WEB_ORIGIN` | no | Origin (scheme://host[:port]) of the PlayOS website and BFF; rendered into `playos-web` redirect/web origins; must match the browser origin |
-| `PLAYOS_WEB_DOMAIN` | no | Optional second Caddy site hostname when the website origin differs from `PROXY_DOMAIN` (defaults to `PROXY_DOMAIN`) |
+| `PLAYOS_WEB_DOMAIN` | no | Optional second Caddy site hostname for the two-host LAN Caddyfile; unused by the single-host public Caddyfile |
 | `PLAYOS_WEB_SESSION_KEY` | yes | HMAC key for the BFF OIDC state cookie (hex/random string; unset = ephemeral key) |
 | `PLAYOS_WEB_SESSION_TTL` | no | BFF session lifetime (default `8h`) |
 | `PLAYOS_FOUNDATION_SITE_DIR` | no | Host directory mounted as the static site (default `../../playos-foundation/site`) |
-| `KC_HOSTNAME` | no | Issuer URL Keycloak publishes, e.g. `http://localhost:8080` or `https://auth.example.com` |
+| `KC_HOSTNAME` | no | Issuer URL Keycloak publishes, e.g. `http://localhost:8080` or `https://auth.playos.dev` |
 | `KC_PROXY_HEADERS` | no | `xforwarded` when behind Caddy |
 | `KEYCLOAK_BIND` / `KEYCLOAK_PORT` | no | Host bind for Keycloak's internal HTTP port (default `127.0.0.1:8080`) |
 | `PROXY_BIND` | no | Host bind for Caddy ports (default `0.0.0.0`; set a LAN IP for LAN-only) |
@@ -96,6 +96,10 @@ chmod 600 .env
 ./scripts/apply-realm.sh      # render + import + start Keycloak + inject secrets
 ./scripts/check-drift.sh      # live realm must match the rendered template
 ./scripts/run-tests.sh        # contract tests (needs the admin credentials above)
+./scripts/test-public-config.sh  # host-only Sprint 103 Caddy/env/realm checks
+./scripts/public-preflight.sh    # public cutover preflight (ports/DNS/WAN/env)
+./scripts/update-public-origin.sh  # user-preserving live realm origin/hardening update
+./scripts/public-smoke.sh        # off-LAN DNS/TLS/issuer/admin-blocked/session checks
 ```
 
 Verify discovery:
@@ -227,12 +231,158 @@ the Foundation website and the `playos-web` OIDC client:
 
 Compose wires `web` to Keycloak over the internal network for token/JWKS calls while the
 browser-facing issuer/redirect URLs use the public `KC_HOSTNAME`/`PLAYOS_WEB_ORIGIN`
-values. Caddy serves the `PROXY_DOMAIN` and `PLAYOS_WEB_DOMAIN` hostnames, routing
-`/realms/*`, `/resources/*`, `/admin/*`, `/api/*`, `/healthz` as above and `/auth/*`,
-`/activate*` plus the static site to `web`. For the LAN rehearsal, set
+values. The public `proxy/Caddyfile` serves the single `PROXY_DOMAIN` hostname, routing
+`/realms/*`, `/resources/*` (not `/realms/master/*`), `/api/*`, `/healthz`, `/auth/*`,
+`/activate*` and the static site; `/admin/*` and `/realms/master/*` are blocked with 404.
+The LAN `proxy/Caddyfile.lan` serves both `PROXY_DOMAIN` and `PLAYOS_WEB_DOMAIN` and still
+proxies `/admin/*` for the LAN rehearsal. For the LAN rehearsal, set
 `PLAYOS_WEB_DOMAIN=playos.lan` and include the port in both `PLAYOS_WEB_ORIGIN` and the
 realm render (e.g. `PLAYOS_WEB_ORIGIN=https://playos.lan:8443`), then apply the realm so
 `playos-web` redirect URIs match.
+
+## Public deployment (Sprint 103 — auth.playos.dev)
+
+The public identity origin is a single HTTPS hostname, `https://auth.playos.dev/`
+(Keycloak + `accountd` + `web` BFF + static site). GitHub Pages stays at
+`https://playos.dev/` and links Sign Up/Sign In/Activate to the public origin.
+
+### 1. Back up and preflight
+
+```sh
+cd playos-cloud/identity
+docker compose --env-file versions.lock --env-file .env exec -T postgres \
+  pg_dump -U keycloak keycloak > keycloak-backup-$(date +%F).sql
+cp .env .env.lan-backup          # keep the LAN settings for rollback (never commit)
+./scripts/public-preflight.sh    # checks auth.playos.dev config, ports, secrets, DNS/CGNAT
+```
+
+The preflight fails on leftover placeholders, non-public hostnames, ports 80/443 already in
+use or `KEYCLOAK_BIND` not loopback. It prints no secret values.
+
+### 2. Public `.env` values
+
+Update `identity/.env` (mode 0600; never commit). Replace the LAN values and set a persistent
+session key (`openssl rand -hex 32`):
+
+```sh
+PROXY_DOMAIN=auth.playos.dev
+PLAYOS_WEB_ORIGIN=https://auth.playos.dev
+KC_HOSTNAME=https://auth.playos.dev
+CADDYFILE=./proxy/Caddyfile
+ACME_EMAIL=<real ACME mailbox>
+PLAYOS_TICKET_ISSUER=https://auth.playos.dev
+PLAYOS_TENANTS="playos=https://auth.playos.dev/realms/playos|http://keycloak:8080/realms/playos/protocol/openid-connect/certs"
+PLAYOS_WEB_SESSION_KEY=<persistent random key>
+PLAYOS_REGISTER_RATE_LIMIT=20
+KEYCLOAK_BIND=127.0.0.1
+PROXY_BIND=0.0.0.0
+PROXY_HTTP_PORT=8088    # host ports; on this host nginx owns :80, so map WAN 80 -> 8088
+PROXY_HTTPS_PORT=8443   # map WAN 443 -> 8443 (use 80/443 if those host ports are free)
+```
+
+Remove the LAN `PLAYOS_WEB_DOMAIN`, internal-CA `CADDYFILE.lan`, and LAN ticket issuer
+values. `PLAYOS_WEB_DOMAIN` is not used by the public single-host Caddyfile. Caddy still
+listens on 80/443 *inside* the container for ACME/HTTPS; the router translates WAN 80/443
+to the host ports in `PROXY_HTTP_PORT`/`PROXY_HTTPS_PORT` (for example WAN 80 →
+`192.168.0.147:8088` and WAN 443 → `192.168.0.147:8443`).
+
+### 3. Router and DNS
+
+1. Reserve `192.168.0.147` for the Docker host in the router DHCP table.
+2. Forward **only** WAN TCP 80 → `192.168.0.147:${PROXY_HTTP_PORT}` and WAN TCP 443 →
+   `192.168.0.147:${PROXY_HTTPS_PORT}` (on this host nginx owns :80, so the working
+   mapping is WAN 80→`192.168.0.147:8088`, WAN 443→`192.168.0.147:8443`; optional UDP 443).
+   Disable UPnP/DMZ; do not forward other ports or 5432.
+3. Add `auth.playos.dev` A record → home public IPv4. Leave the `playos.dev` apex GitHub
+   Pages records untouched. Use DDNS if the WAN IP is dynamic; omit AAAA unless IPv6 ports
+   are also forwarded.
+4. Confirm the WAN address is not CGNAT (`curl -s https://api.ipify.org` vs the router WAN
+   page). On CGNAT use a tunnel (e.g. Cloudflare Tunnel) to Caddy as the fallback instead
+   of port forwarding.
+5. Host firewall: permit 80/443; Docker-published ports bypass `ufw`, so confirm with
+   `docker compose ps` / `ss -lntp` that only Caddy binds 80/443 and Keycloak stays on
+   `127.0.0.1`.
+
+### 4. Apply the public Caddy/realm configuration
+
+```sh
+# Validate the single-host public Caddyfile before starting it
+docker compose --env-file versions.lock --env-file .env run --rm --no-deps caddy \
+  caddy validate --config /etc/caddy/Caddyfile
+
+# Start/refresh the public stack (Keycloak is recreated with the new KC_HOSTNAME)
+docker compose --env-file versions.lock --env-file .env up -d postgres keycloak accountd web caddy
+
+# User-preserving live realm update (backup first! never FORCE_REALM_IMPORT on live users)
+CONFIRM_PUBLIC_UPDATE=1 ./scripts/update-public-origin.sh
+./scripts/check-drift.sh
+
+# Contract tests: public discovery/browser flows + host-local admin API
+KEYCLOAK_BASE=https://auth.playos.dev \
+KEYCLOAK_ADMIN_BASE=http://127.0.0.1:8080 \
+KEYCLOAK_ADMIN_HOST=auth.playos.dev \
+  ./scripts/run-tests.sh
+./scripts/check-secrets.sh
+```
+
+`update-public-origin.sh` updates `playos-web` redirect URIs/web origins and the realm
+hardening fields in the live realm without deleting users; use `DRY_RUN=1` to inspect the
+planned changes. On a fresh database `./scripts/apply-realm.sh` imports the updated template
+directly. The template sets `bruteForceProtected=true`, `failureFactor=10`,
+`passwordPolicy=length(10)`, keeps `registrationAllowed=true` and `sslRequired=external`,
+and keeps `verifyEmail=false` / `resetPasswordAllowed=false` until SMTP is configured.
+Public renders strip the development localhost redirect URI from `playos-web`.
+
+### 5. Admin access (not public)
+
+The public Caddyfile returns 404 for `/admin/*` and `/realms/master/*`. Admin operations run
+on the host:
+
+```sh
+# Admin API via kcadm inside the container, or loopback with the public Host header:
+docker compose --env-file versions.lock --env-file .env exec keycloak \
+  /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master \
+  --user "$KC_ADMIN_USERNAME" --password "$KC_ADMIN_PASSWORD"
+curl -sS -H 'Host: auth.playos.dev' -H 'X-Forwarded-Proto: https' \
+  http://127.0.0.1:8080/admin/realms/playos
+```
+
+Create a dedicated `KC_ADMIN_*` master admin, then disable/remove the temporary bootstrap
+admin in the master realm before public exposure. Changing the bootstrap env vars later does
+not rotate an existing admin.
+
+### 6. Verify from outside the LAN and wire the device
+
+Run from a phone hotspot / Windows machine (not the LAN host):
+
+```sh
+./scripts/public-smoke.sh https://auth.playos.dev
+```
+
+Then open `https://playos.dev/` → Sign Up → Keycloak registration → callback/session; test
+sign in/out and `https://auth.playos.dev/activate?user_code=...`. `scripts/public-smoke.sh`
+checks the public issuer/endpoints, HTTP→HTTPS redirect, TLS certificate, `/admin` and
+`/realms/master` denial and `/auth/session`.
+
+For device linking over the internet, back up the Ally's `/data/config/universe-*`, then set:
+
+```sh
+universe-url=https://auth.playos.dev
+universe-activate-url=https://auth.playos.dev/activate
+universe-realm=playos
+universe-tenant=playos
+```
+
+Remove/rename `universe-ca-bundle` and `universe-ca.crt` so the daemon uses the system CA
+bundle, restart `playos-account`/the device, and verify device-code link + ticket issuer.
+Keep the LAN snapshot for rollback.
+
+### 7. Rollback
+
+Restore `identity/.env.lan-backup`, the LAN Caddyfile, and the PostgreSQL dump; stop the
+public Caddy port bindings, remove the router port forwards and the `auth.playos.dev` A
+record (or point it back), restore the Ally `universe-*` files, and restart the stack. Keep
+the `.env`/backup files out of git.
 
 ## LAN-only mode (no public exposure)
 
@@ -295,7 +445,8 @@ LAN-subnet firewall rule above is the production setting.
 
 ## Reverse proxy and discovery
 
-Caddy terminates TLS and forwards to `keycloak:8080` with `X-Forwarded-Proto`.
+Caddy terminates TLS and forwards to `keycloak:8080` with `X-Forwarded-Proto` and
+`X-Forwarded-Host`.
 `KC_PROXY_HEADERS=xforwarded` and `KC_HOSTNAME_STRICT=true` make Keycloak publish the
 configured `KC_HOSTNAME` issuer and endpoints in `/.well-known/openid-configuration`.
 PlayOS clients should discover the issuer from `KC_HOSTNAME` (or the realm metadata
@@ -368,8 +519,9 @@ future fresh deployments. CI proves the template applies cleanly on a fresh data
 
 `KC_BOOTSTRAP_ADMIN_*` creates the temporary master-realm admin on first start. For a
 long-lived host, create a dedicated master admin, set `KC_ADMIN_USERNAME`/`KC_ADMIN_PASSWORD`
-for the scripts, and remove/disable the bootstrap admin through the Admin Console/API.
-Changing the bootstrap env vars later does not rotate an already-created admin.
+for the scripts, and remove/disable the bootstrap admin through the Admin API (`kcadm.sh` or
+the loopback API; the public Caddyfile blocks `/admin/*`). Changing the bootstrap env vars
+later does not rotate an already-created admin.
 
 ## Drift check
 
