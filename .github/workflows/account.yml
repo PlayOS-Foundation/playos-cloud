@@ -44,6 +44,12 @@ jobs:
           repository: PlayOS-Foundation/playos-init
           path: deps/playos-init
 
+      - name: Checkout playos-runtime shared store
+        uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-runtime
+          path: deps/playos-runtime
+
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
@@ -61,7 +67,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq libcurl4-openssl-dev cmake
           cmake -S daemon -B /tmp/playos-account-build -DCMAKE_BUILD_TYPE=Release \
-            -DPLAYOS_IPC_DIR="${GITHUB_WORKSPACE}/deps/playos-init/ipc"
+            -DPLAYOS_IPC_DIR="${GITHUB_WORKSPACE}/deps/playos-init/ipc" \
+            -DPLAYOS_STORE_DIR="${GITHUB_WORKSPACE}/deps/playos-runtime/src" \
+            -DPLAYOS_STORE_INCLUDE_DIR="${GITHUB_WORKSPACE}/deps/playos-runtime/include"
           cmake --build /tmp/playos-account-build -j"$(nproc)"
 
       - name: Daemon host tests
