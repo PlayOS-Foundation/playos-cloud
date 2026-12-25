@@ -344,12 +344,33 @@ var activateTmpl = template.Must(template.New("activate").Parse(`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Link your device — PlayOSUniverse</title>
-<link rel="stylesheet" href="/assets/style.css">
-<link rel="stylesheet" href="/assets/auth.css">
+<meta name="theme-color" content="#06142e">
+<link rel="stylesheet" href="/assets/style.css?v=3">
+<link rel="stylesheet" href="/assets/auth.css?v=3">
 </head>
 <body>
-<main class="auth-main">
-  <div class="wrap auth-layout">
+<main class="auth-main activate-auth">
+  <div class="wrap activate-layout">
+    <div class="activate-brand-wrap">
+      <a class="activate-brand" href="/">
+        <svg class="activate-logo" viewBox="0 0 48 48" aria-hidden="true">
+          <defs>
+            <linearGradient id="playos-g" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#8fdcff"/>
+              <stop offset="0.5" stop-color="#38b6ff"/>
+              <stop offset="1" stop-color="#8ea6ff"/>
+            </linearGradient>
+          </defs>
+          <rect x="2" y="2" width="44" height="44" rx="12" fill="url(#playos-g)"/>
+          <rect x="2.5" y="2.5" width="43" height="43" rx="11.5" fill="none" stroke="#ffffff" stroke-opacity="0.28"/>
+          <path d="M18.5 14.5v19l16-9.5z" fill="#041226"/>
+        </svg>
+        <span class="activate-brand-text">
+          <span class="activate-brand-name">Play<span class="activate-brand-accent">OS</span></span>
+          <span class="activate-brand-sub">PlayOSUniverse account</span>
+        </span>
+      </a>
+    </div>
     <div class="auth-card">
       <p class="section-kicker">PlayOSUniverse</p>
       <h1>Link your PlayOS device</h1>
@@ -372,6 +393,10 @@ var activateTmpl = template.Must(template.New("activate").Parse(`<!doctype html>
       <p class="auth-note"><a href="/auth/login?next=%2Factivate">Sign in to PlayOSUniverse</a></p>
       {{end}}
     </div>
+    <footer class="activate-footer">
+      <span class="activate-footer-mark">PlayOS</span>
+      <span>One account across your console</span>
+    </footer>
   </div>
 </main>
 </body>
