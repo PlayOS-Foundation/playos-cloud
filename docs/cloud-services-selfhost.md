@@ -121,6 +121,10 @@ service in `identity/docker-compose.yml` when a service is introduced.
   unauthenticated request with 401 JSON, and `scripts/test-public-config.sh` asserts the
   Caddy route precedes `/api/*`.
 - **OpenAPI:** `api/leaderboards.yaml`.
+- **Caddyfile updates:** the Caddyfile is a single-file bind mount; after `git pull`
+  updates it on a running host, recreate Caddy (`docker compose up -d --force-recreate caddy`)
+  so the container remounts the new file inode. A plain `caddy reload` can still see the
+  old mounted file.
 
 ## Backups and restore
 
