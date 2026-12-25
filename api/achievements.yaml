@@ -1,0 +1,184 @@
+openapi: 3.0.3
+info:
+  title: PlayOSUniverse P5 Achievements API
+  version: "1"
+  description: |
+    Ticket-authenticated achievements/trophies service (Sprint 111). Game clients
+    send a short-lived Ed25519 ticket from the account service with `aud=achievements`,
+    `tenant`, `title` (game id) and `sub` (account). Unlocks are idempotent and
+    monotonic; progress is a high-water mark.
+servers:
+  - url: https://auth.playos.dev
+paths:
+  /api/v1/achievements/{title}:
+    get:
+      summary: List achievements and this account's unlock/progress state
+      parameters:
+        - $ref: '#/components/parameters/title'
+      security:
+        - bearerTicket: []
+      responses:
+        '200':
+          description: Achievement list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [achievements]
+                properties:
+                  achievements:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Achievement'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/achievements/{title}/{id}/unlock:
+    post:
+      summary: Unlock an achievement (idempotent)
+      parameters:
+        - $ref: '#/components/parameters/title'
+        - $ref: '#/components/parameters/id'
+      security:
+        - bearerTicket: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              maxProperties: 0
+      responses:
+        '200':
+          description: Unlock result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [unlocked, first_time, unlocked_at, points, total_points]
+                properties:
+                  unlocked: { type: boolean }
+                  first_time: { type: boolean }
+                  unlocked_at: { type: string, format: date-time }
+                  points: { type: integer }
+                  total_points: { type: integer }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/v1/achievements/{title}/{id}/progress:
+    post:
+      summary: Advance progress for an achievement (monotonic high-water mark)
+      parameters:
+        - $ref: '#/components/parameters/title'
+        - $ref: '#/components/parameters/id'
+      security:
+        - bearerTicket: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              additionalProperties: false
+              properties:
+                value: { type: number, minimum: 0 }
+      responses:
+        '200':
+          description: Progress result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [progress, target, unlocked]
+                properties:
+                  progress: { type: number }
+                  target: { type: number }
+                  unlocked: { type: boolean }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+components:
+  parameters:
+    title:
+      name: title
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[a-z0-9._-]{1,64}$' }
+    id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[a-z0-9._-]{1,64}$' }
+  securitySchemes:
+    bearerTicket:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Achievement:
+      type: object
+      required: [id, name, description, icon, hidden, points, target, unlocked, unlocked_at, progress]
+      properties:
+        id: { type: string }
+        name: { type: string, nullable: true, description: null when hidden and locked }
+        description: { type: string, nullable: true, description: null when hidden and locked }
+        icon: { type: string, nullable: true, description: null when hidden and locked }
+        hidden: { type: boolean }
+        points: { type: integer }
+        target: { type: number }
+        unlocked: { type: boolean }
+        unlocked_at: { type: string, format: date-time, nullable: true }
+        progress: { type: number }
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error: { type: string }
+        message: { type: string }
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Missing or invalid ticket
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Ticket not allowed for this path/title
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Unknown title or achievement
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Too many requests
+      headers:
+        Retry-After:
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }

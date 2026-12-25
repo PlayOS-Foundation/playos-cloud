@@ -77,6 +77,7 @@ jobs:
         run: |
           python3 -c "import yaml; yaml.safe_load(open('api/openapi.yaml')); print('openapi ok')"
           python3 -c "import yaml; yaml.safe_load(open('api/leaderboards.yaml')); print('leaderboards openapi ok')"
+          python3 -c "import yaml; yaml.safe_load(open('api/achievements.yaml')); print('achievements openapi ok')"
 
       - name: Build mock and daemon
         run: |
@@ -107,6 +108,9 @@ jobs:
       - name: Build leaderboards container
         run: docker build -t playos-leaderboardd-ci -f Dockerfile.leaderboardd .
 
+      - name: Build achievements container
+        run: docker build -t playos-achievementd-ci -f Dockerfile.achievementd .
+
       - name: Cleanup
         if: always()
-        run: docker image rm -f playos-accountd-ci playos-web-ci playos-leaderboardd-ci || true
+        run: docker image rm -f playos-accountd-ci playos-web-ci playos-leaderboardd-ci playos-achievementd-ci || true

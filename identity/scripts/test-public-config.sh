@@ -22,11 +22,17 @@ else
     bad "Caddyfile is not a single-host public site block"
 fi
 lb_line="$(grep -nF 'handle /api/v1/leaderboards/*' "$caddy" | head -1 | cut -d: -f1 || true)"
+ach_line="$(grep -nF 'handle /api/v1/achievements/*' "$caddy" | head -1 | cut -d: -f1 || true)"
 api_line="$(grep -nF 'handle /api/*' "$caddy" | head -1 | cut -d: -f1 || true)"
 if [ -n "$lb_line" ] && [ -n "$api_line" ] && [ "$lb_line" -lt "$api_line" ]; then
     ok "Caddyfile routes /api/v1/leaderboards/* before /api/*"
 else
     bad "Caddyfile must route /api/v1/leaderboards/* before /api/*"
+fi
+if [ -n "$ach_line" ] && [ -n "$api_line" ] && [ "$ach_line" -lt "$api_line" ]; then
+    ok "Caddyfile routes /api/v1/achievements/* before /api/*"
+else
+    bad "Caddyfile must route /api/v1/achievements/* before /api/*"
 fi
 if grep -q 'PLAYOS_WEB_DOMAIN' "$caddy"; then
     bad "public Caddyfile still references PLAYOS_WEB_DOMAIN"
@@ -52,7 +58,8 @@ for expected in \
     'KC_HOSTNAME=https://auth.playos.dev' \
     'CADDYFILE=./proxy/Caddyfile' \
     'PLAYOS_TICKET_ISSUER=https://auth.playos.dev' \
-    'PLAYOS_LEADERBOARDS_DB_PASSWORD=change-me-strong-leaderboards-db-password'; do
+    'PLAYOS_LEADERBOARDS_DB_PASSWORD=change-me-strong-leaderboards-db-password' \
+    'PLAYOS_ACHIEVEMENTS_DB_PASSWORD=change-me-strong-achievements-db-password'; do
     if grep -qxF "$expected" "$example"; then
         ok ".env.example: $expected"
     else

@@ -126,6 +126,41 @@ service in `identity/docker-compose.yml` when a service is introduced.
   so the container remounts the new file inode. A plain `caddy reload` can still see the
   old mounted file.
 
+## P5 achievements service (Sprint 111)
+
+`cmd/achievementd` implements the achievements/trophies API on the shared scaffold:
+`GET /api/v1/achievements/{title}`, `POST /api/v1/achievements/{title}/{id}/unlock`
+and `POST /api/v1/achievements/{title}/{id}/progress` (`{"value": number}`).
+
+- **Database/role:** `playos_achievements`; set `PLAYOS_ACHIEVEMENTS_DB_PASSWORD` in
+  `identity/.env`, then run `./scripts/init-cloud-db.sh achievements` on an existing
+  cluster (fresh volumes create it via `02-cloud-service-dbs.sh`).
+- **Compose/Caddy:** service `achievementd` (internal 8080, no host port); Caddy route
+  `handle /api/v1/achievements/*` **before** `handle /api/*`.
+- **Import definitions** from a game manifest:
+
+  ```sh
+  docker compose --env-file versions.lock --env-file .env run --rm --no-deps achievementd \
+    /usr/local/bin/achievementd import-def \
+    --tenant playos --title com.example.game --manifest /path/to/manifest.json
+  ```
+
+  `manifest.json` may contain up to 128 `achievements` (`id`, `name`, `description`,
+  `icon` relative asset path, `hidden`, `points` ≥ 0, `target` > 0). Import is
+  idempotent/upsert; definitions are admin-only (submissions never create them).
+- **Unlocks/progress:** unlock is idempotent (`INSERT ... ON CONFLICT DO NOTHING`);
+  repeated unlocks return `first_time:false` and the original `unlocked_at`;
+  `total_points` is the sum of all unlocked achievements for the account/title;
+  progress is a monotonic high-water mark (`GREATEST`) bounded by `[0, target]` and
+  never decreases; unlocks are never deleted.
+- **Hidden entries:** the authenticated list masks hidden+locked achievements with
+  `name:null`, `description:null`, `icon:null`; they are returned fully once unlocked.
+- **Auth/limits:** tickets must have `aud=achievements`; `{title}` must match the ticket
+  title; `account_id` only (no email); writes are rate-limited per account.
+- **Smoke/OpenAPI:** `public-smoke.sh` checks 401 JSON on `/api/v1/achievements/*`;
+  `test-public-config.sh` checks the Caddy route ordering; OpenAPI is
+  `api/achievements.yaml`.
+
 ## Backups and restore
 
 `identity/scripts/backup-postgres.sh` discovers `keycloak`, `playos_account` and every

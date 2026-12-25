@@ -87,6 +87,7 @@ KC_BOOTSTRAP_ADMIN_PASSWORD=local-public-admin-password
 ACCOUNT_DB_PASSWORD=local-public-account-password
 ACCOUNTD_CLIENT_SECRET=local-public-accountd-secret
 PLAYOS_LEADERBOARDS_DB_PASSWORD=local-public-leaderboards-password
+PLAYOS_ACHIEVEMENTS_DB_PASSWORD=local-public-achievements-password
 PLAYOS_REGISTER_RATE_LIMIT=20
 PLAYOS_TENANTS="playos=$ORIGIN/realms/playos|http://keycloak:8080/realms/playos/protocol/openid-connect/certs"
 PLAYOS_ALLOWED_CLIENTS=playos-device
