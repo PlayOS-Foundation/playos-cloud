@@ -351,32 +351,58 @@ body#keycloak-bg.playos-auth::before {
   flex: 1 1 auto;
 }
 
+.pf-v5-c-input-group {
+  gap: 4px;
+}
+
 .pf-v5-c-button.pf-m-control {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  min-width: 48px;
-  min-height: 48px;
+  width: 44px;
+  min-width: 44px;
+  min-height: 46px;
   padding: 0;
-  border: 1px solid var(--playos-outline) !important;
-  border-radius: 12px !important;
-  background: rgba(4, 14, 32, 0.72) !important;
-  color: var(--playos-text-dim) !important;
+  border: 0 !important;
+  border-radius: 10px !important;
+  background: transparent !important;
+  color: var(--playos-text-muted) !important;
   box-shadow: none !important;
+  outline: none !important;
   cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: color 0.15s ease, background 0.15s ease;
 }
 
 .pf-v5-c-button.pf-m-control:hover {
-  border-color: var(--playos-outline-strong) !important;
-  background: rgba(12, 34, 68, 0.9) !important;
-  color: var(--playos-text) !important;
+  background: rgba(92, 200, 255, 0.12) !important;
+  color: var(--playos-cyan) !important;
 }
 
 .pf-v5-c-button.pf-m-control:focus-visible {
-  outline: 3px solid rgba(144, 207, 255, 0.4);
+  outline: 2px solid rgba(92, 200, 255, 0.55) !important;
   outline-offset: 2px;
+}
+
+/* Replace the FontAwesome eye glyph with a clean inline eye/eye-off icon. */
+.pf-v5-c-button.pf-m-control > i {
+  display: none !important;
+}
+
+.pf-v5-c-button.pf-m-control::before {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 20px;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yIDEyczMuNS03IDEwLTcgMTAgNyAxMCA3LTMuNSA3LTEwIDctMTAtNy0xMC03eiIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjMiLz48L3N2Zz4=") center / contain no-repeat;
+  mask: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yIDEyczMuNS03IDEwLTcgMTAgNyAxMCA3LTMuNSA3LTEwIDctMTAtNy0xMC03eiIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjMiLz48L3N2Zz4=") center / contain no-repeat;
+}
+
+.pf-v5-c-button.pf-m-control:has(> i.fa-eye-slash)::before {
+  -webkit-mask-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0xNy45NCAxNy45NEExMC45NCAxMC45NCAwIDAgMSAxMiAxOWMtNi41IDAtMTAtNy0xMC03YTIxLjggMjEuOCAwIDAgMSA1LjA2LTUuOTRNOS45IDQuMjRBMTAuOSAxMC45IDAgMCAxIDEyIDVjNi41IDAgMTAgNyAxMCA3YTIxLjggMjEuOCAwIDAgMS0zLjE2IDQuMTlNMTQuMTIgMTQuMTJhMyAzIDAgMSAxLTQuMjQtNC4yNCIvPjxsaW5lIHgxPSIxIiB5MT0iMSIgeDI9IjIzIiB5Mj0iMjMiLz48L3N2Zz4=");
+  mask-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0xNy45NCAxNy45NEExMC45NCAxMC45NCAwIDAgMSAxMiAxOWMtNi41IDAtMTAtNy0xMC03YTIxLjggMjEuOCAwIDAgMSA1LjA2LTUuOTRNOS45IDQuMjRBMTAuOSAxMC45IDAgMCAxIDEyIDVjNi41IDAgMTAgNyAxMCA3YTIxLjggMjEuOCAwIDAgMS0zLjE2IDQuMTlNMTQuMTIgMTQuMTJhMyAzIDAgMSAxLTQuMjQtNC4yNCIvPjxsaW5lIHgxPSIxIiB5MT0iMSIgeDI9IjIzIiB5Mj0iMjMiLz48L3N2Zz4=");
 }
 
 /* Validation messages */
