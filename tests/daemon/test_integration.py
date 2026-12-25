@@ -215,6 +215,8 @@ def main():
         game_end.sendall(plos_frame({"v": 1, "type": "Ticket", "service": "cloud-saves"}))
         tr = recv_frame(game_end)
         assert tr["ok"] and tr["ticket"] and tr["expires_in"] > 0, tr
+        assert tr.get("base_url") == f"https://127.0.0.1:{MOCK_PORT}", tr
+        assert tr.get("title") == "bunnymark", tr
         ticket = tr["ticket"]
         assert ticket.count(".") == 2, ticket
 
@@ -273,6 +275,18 @@ def main():
         game_end.sendall(plos_frame({"v": 1, "type": "Ticket", "service": "cloud-saves"}))
         tr = recv_frame(game_end)
         assert not tr["ok"] and tr["error"] == "unlinked", tr
+
+        # S112: trusted shell ServiceTicket (explicit profile/service/title).
+        r = daemon_request(sock, {"v": 1, "type": "ServiceTicket",
+                                  "profile_id": "default", "service": "leaderboards",
+                                  "title": "com.example.cloud-demo"})
+        assert r["ok"] and r["ticket"] and r["expires_in"] > 0, r
+        assert r["base_url"] == f"https://127.0.0.1:{MOCK_PORT}", r
+        assert r["ticket"].count(".") == 2, r
+        r = daemon_request(sock, {"v": 1, "type": "ServiceTicket",
+                                  "profile_id": "default", "service": "leaderboards",
+                                  "title": "bad/title"})
+        assert not r["ok"] and r["error"] == "denied", r
 
         # Cancel flow.
         r = daemon_request(sock, {"v": 1, "type": "AccountLinkStart", "profile_id": "default"})

@@ -130,6 +130,28 @@ auth directories are outside the game Landlock allowlist.
   daemon with `AccountGameBind` (SCM_RIGHTS) at launch; a missing daemon never
   blocks the launch.
 
+### Cloud services transport (Sprint 112)
+
+Game `Ticket` replies and trusted-shell
+`ServiceTicket` replies now include the additive `base_url` field (the configured
+`universe-url`) and, for game tickets, `title` (the bound game id). Games never
+supply a title or base URL; `libplayos` reads them from the reply and sends the
+`Authorization: Bearer <ticket>` request to `/api/v1/{leaderboards,achievements}/*`.
+An older daemon without `base_url`/`title` makes cloud calls fall back to local
+state (`-ENOTSUP` internally, local-first success from the game API).
+
+The trusted shell uses the peer-checked `/run/playos/account.sock` (root or the
+daemon's gid) message:
+
+```json
+{"v":1,"type":"ServiceTicket","profile_id":"default",
+ "service":"leaderboards","title":"com.example.cloud-demo"}
+```
+
+The reply carries `ticket`, `expires_in` and `base_url`, never refresh tokens or
+Keycloak credentials. Untrusted peers and invalid profile/service/title values
+receive `denied`.
+
 ### Behaviour and failure modes
 
 - **Device-code link**: `AccountLinkStart` returns the user code and activation

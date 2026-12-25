@@ -596,23 +596,48 @@ static void ticket_cache_put(struct account_state *st, const char *profile_id,
     pthread_mutex_unlock(&st->lock);
 }
 
-static void ticket_reply(struct account_state *st, pid_t pid, const char *err,
-                         const char *ticket, long expires_in)
+/* TicketReply carries the trusted universe base URL (Sprint 112) and,
+ * when known, the game title for libplayos cloud calls. Shell callers use
+ * client_fd; game callers use the bound pid. */
+static void ticket_reply_to(struct account_state *st, int client_fd, pid_t pid,
+                            const char *err, const char *ticket,
+                            long expires_in, const char *title)
 {
-    char msg[P25_MAX_TICKET + 512];
+    char msg[P25_MAX_TICKET * 2 + 2048];
     if (err) {
         snprintf(msg, sizeof(msg),
                  "{\"v\":1,\"type\":\"TicketReply\",\"ok\":false,\"error\":\"%s\"}",
                  err);
     } else {
         char esc[P25_MAX_TICKET * 2];
+        char url_esc[1024] = {0};
+        char title_esc[256] = {0};
         if (json_escape(ticket, esc, sizeof(esc)) < 0)
             snprintf(esc, sizeof(esc), "%s", ticket);
+        (void)json_escape(st->cfg.universe_url, url_esc, sizeof(url_esc));
+        if (title && title[0]) (void)json_escape(title, title_esc, sizeof(title_esc));
         snprintf(msg, sizeof(msg),
-                 "{\"v\":1,\"type\":\"TicketReply\",\"ok\":true,\"ticket\":\"%s\",\"expires_in\":%ld}",
-                 esc, expires_in);
+                 "{\"v\":1,\"type\":\"TicketReply\",\"ok\":true,\"ticket\":\"%s\",\"expires_in\":%ld,\"base_url\":\"%s\",\"title\":\"%s\"}",
+                 esc, expires_in, url_esc, title_esc);
     }
-    account_reply_game(st, pid, msg);
+    if (client_fd >= 0)
+        account_reply_shell(st, client_fd, msg);
+    else
+        account_reply_game(st, pid, msg);
+}
+
+static void ticket_reply(struct account_state *st, pid_t pid, const char *err,
+                         const char *ticket, long expires_in)
+{
+    ticket_reply_to(st, -1, pid, err, ticket, expires_in, NULL);
+}
+
+static void ticket_reply_work(struct account_state *st, struct work_item *w,
+                              const char *err, const char *ticket,
+                              long expires_in)
+{
+    ticket_reply_to(st, w->client_fd, w->game_pid, err, ticket, expires_in,
+                    w->game_id);
 }
 
 static const char *status_error_code(const struct http_resp *r)
@@ -1000,11 +1025,11 @@ static void ticket_worker(struct account_state *st, struct work_item *w)
     }
     pthread_mutex_unlock(&st->lock);
     if (state == ACCT_UNLINKED) {
-        ticket_reply(st, w->game_pid, "unlinked", NULL, 0);
+        ticket_reply_work(st, w, "unlinked", NULL, 0);
         return;
     }
     if (state == ACCT_REAUTH) {
-        ticket_reply(st, w->game_pid, "reauth_required", NULL, 0);
+        ticket_reply_work(st, w, "reauth_required", NULL, 0);
         return;
     }
     char cached[P25_MAX_TICKET];
@@ -1012,16 +1037,16 @@ static void ticket_worker(struct account_state *st, struct work_item *w)
     if (ticket_cache_get(st, w->profile_id, account_id, w->game_id,
                          w->service, cached, sizeof(cached), &remaining) == 0 &&
         remaining > 60) {
-        ticket_reply(st, w->game_pid, NULL, cached, remaining);
+        ticket_reply_work(st, w, NULL, cached, remaining);
         return;
     }
     if (ensure_access_token(st, w->profile_id, access, sizeof(access),
                             err, sizeof(err)) != 0) {
         if (ticket_cache_get(st, w->profile_id, account_id, w->game_id,
                              w->service, cached, sizeof(cached), &remaining) == 0) {
-            ticket_reply(st, w->game_pid, NULL, cached, remaining);
+            ticket_reply_work(st, w, NULL, cached, remaining);
         } else {
-            ticket_reply(st, w->game_pid, err, NULL, 0);
+            ticket_reply_work(st, w, err, NULL, 0);
         }
         return;
     }
@@ -1040,9 +1065,9 @@ static void ticket_worker(struct account_state *st, struct work_item *w)
         http_resp_free(&r);
         if (ticket_cache_get(st, w->profile_id, account_id, w->game_id,
                              w->service, cached, sizeof(cached), &remaining) == 0) {
-            ticket_reply(st, w->game_pid, NULL, cached, remaining);
+            ticket_reply_work(st, w, NULL, cached, remaining);
         } else {
-            ticket_reply(st, w->game_pid, code, NULL, 0);
+            ticket_reply_work(st, w, code, NULL, 0);
         }
         return;
     }
@@ -1052,18 +1077,18 @@ static void ticket_worker(struct account_state *st, struct work_item *w)
              json_get_int(r.body, r.len, "expires_in", &expires_in) == 0;
     http_resp_free(&r);
     if (!ok || !ticket[0] || expires_in <= 0 || expires_in > 300) {
-        ticket_reply(st, w->game_pid, "denied", NULL, 0);
+        ticket_reply_work(st, w, "denied", NULL, 0);
         return;
     }
     if (ticket_verify(&st->cfg, &st->jwks, ticket, w->service, w->game_id,
                       now_sec(), err, sizeof(err)) != 0) {
-        ticket_reply(st, w->game_pid, "denied", NULL, 0);
+        ticket_reply_work(st, w, "denied", NULL, 0);
         return;
     }
     time_t exp = now_sec() + (time_t)expires_in;
     ticket_cache_put(st, w->profile_id, account_id, w->game_id, w->service,
                      ticket, exp);
-    ticket_reply(st, w->game_pid, NULL, ticket, (long)expires_in);
+    ticket_reply_work(st, w, NULL, ticket, (long)expires_in);
 }
 
 static void revoke_worker(struct account_state *st, const char *profile_id,
@@ -1213,6 +1238,37 @@ static void handle_shell(struct account_state *st, int fd, const char *json,
         return;
     }
     char pid[65] = {0};
+    if (strcmp(type, "ServiceTicket") == 0) {
+        if (!peer_allowed(fd)) {
+            reply_shell_error(st, fd, "denied");
+            return;
+        }
+        char service[65] = {0}, title[65] = {0};
+        if (json_get_string(json, len, "profile_id", pid, sizeof(pid)) != 0 ||
+            !valid_profile_id(pid) ||
+            !path_profile_exists(&st->cfg, pid) ||
+            json_get_string(json, len, "service", service, sizeof(service)) != 0 ||
+            json_get_string(json, len, "title", title, sizeof(title)) != 0 ||
+            !valid_name_token(service) || !valid_name_token(title)) {
+            reply_shell_error(st, fd, "denied");
+            return;
+        }
+        struct work_item *w = work_new(WORK_TICKET);
+        if (!w) {
+            reply_shell_error(st, fd, "offline");
+            return;
+        }
+        w->client_fd = fd;
+        w->game_pid = 0;
+        snprintf(w->profile_id, sizeof(w->profile_id), "%s", pid);
+        snprintf(w->service, sizeof(w->service), "%s", service);
+        snprintf(w->game_id, sizeof(w->game_id), "%s", title);
+        if (queue_push(st, w) != 0) {
+            free(w);
+            reply_shell_error(st, fd, "busy");
+        }
+        return;
+    }
     if (strcmp(type, "AccountLinkPoll") == 0) {
         char state[16] = "unlinked", name[P25_MAX_ACCOUNT * 2] = {0};
         char err[32] = {0};
