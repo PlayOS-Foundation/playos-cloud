@@ -93,7 +93,7 @@ int config_load(struct account_config *cfg, const char *data_dir,
         return -1;
     }
     snprintf(cfg->universe_url, sizeof(cfg->universe_url),
-             "https://playosuniverse.com");
+             "https://auth.playos.dev");
     snprintf(cfg->realm, sizeof(cfg->realm), "playos");
     snprintf(cfg->tenant, sizeof(cfg->tenant), "playos");
     snprintf(cfg->ca_bundle, sizeof(cfg->ca_bundle),

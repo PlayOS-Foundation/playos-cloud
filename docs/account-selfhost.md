@@ -107,7 +107,7 @@ Configuration files under `/data/config/` (optional, 0644):
 
 | File | Default | Purpose |
 |---|---|---|
-| `universe-url` | `https://playosuniverse.com` | public base URL; issuer = `<url>/realms/<realm>`, API = `<url>/api/v1`; HTTPS only (public PlayOS deployment: `https://auth.playos.dev`) |
+| `universe-url` | `https://auth.playos.dev` | public base URL; issuer = `<url>/realms/<realm>`, API = `<url>/api/v1`; HTTPS only (self-hosters set their own origin) |
 | `universe-realm` | `playos` | Keycloak realm |
 | `universe-tenant` | `playos` | expected `tenant` claim / ticket tenant |
 | `universe-activate-url` | empty | friendly activation URL shown to the user (e.g. `https://auth.playos.dev/activate` served by the `web` BFF; it redirects to Keycloak's verification page); empty uses Keycloak `verification_uri` |

@@ -25,10 +25,20 @@ int main(void)
 {
     char dir[] = "/tmp/playos-account-config-XXXXXX";
     if (!mkdtemp(dir)) return fail("mkdtemp");
-    char cfgdir[512], path[512];
+    char cfgdir[512], path[512], err[256];
     snprintf(cfgdir, sizeof(cfgdir), "%s/config", dir);
     mkdir(dir, 0700);
     mkdir(cfgdir, 0700);
+
+    /* Defaults on a fresh device (no universe-* files): public PlayOS identity. */
+    struct account_config defcfg;
+    if (config_load(&defcfg, dir, "/tmp/run", err, sizeof(err)) != 0)
+        return fail(err);
+    if (strcmp(defcfg.universe_url, "https://auth.playos.dev") != 0 ||
+        strcmp(defcfg.realm, "playos") != 0 ||
+        strcmp(defcfg.tenant, "playos") != 0)
+        return fail("default identity config");
+
     snprintf(path, sizeof(path), "%s/universe-url", cfgdir);
     write_file(path, "https://auth.example.test/");
     snprintf(path, sizeof(path), "%s/universe-realm", cfgdir);
@@ -44,7 +54,6 @@ int main(void)
     write_file(path, ca);
 
     struct account_config cfg;
-    char err[256];
     if (config_load(&cfg, dir, "/tmp/run", err, sizeof(err)) != 0)
         return fail(err);
     if (strcmp(cfg.universe_url, "https://auth.example.test") != 0 ||

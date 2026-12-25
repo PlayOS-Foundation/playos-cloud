@@ -78,7 +78,7 @@ func main() {
 
 	addr := envOr("PLAYOS_HTTP_ADDR", ":8080")
 	api := httpapi.NewServer(store, auth.NewValidator(cfg), signer,
-		envOr("PLAYOS_TICKET_ISSUER", "https://playosuniverse.com"))
+		envOr("PLAYOS_TICKET_ISSUER", "https://auth.playos.dev"))
 	defaultTenant := envOr("PLAYOS_DEFAULT_TENANT", "playos")
 	tenant, ok := tenants[defaultTenant]
 	if !ok {
