@@ -1,0 +1,217 @@
+openapi: 3.0.3
+info:
+  title: PlayOSUniverse P4 Leaderboards API
+  version: "1"
+  description: |
+    Ticket-authenticated leaderboard service (Sprint 110). Game clients send a
+    short-lived Ed25519 ticket from the account service with `aud=leaderboards`,
+    `tenant`, `title` (game id) and `sub` (account). Scores are best-only per
+    `(tenant, title, board, account)`.
+servers:
+  - url: https://auth.playos.dev
+paths:
+  /api/v1/leaderboards/{title}:
+    get:
+      summary: List leaderboard definitions for a game
+      parameters:
+        - $ref: '#/components/parameters/title'
+      security:
+        - bearerTicket: []
+      responses:
+        '200':
+          description: Board definitions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [boards]
+                properties:
+                  boards:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Board'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/leaderboards/{title}/{board}:
+    get:
+      summary: Read top-N and/or the caller's neighborhood for a board
+      parameters:
+        - $ref: '#/components/parameters/title'
+        - $ref: '#/components/parameters/board'
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: around
+          in: query
+          description: Return a window around the caller's rank (default 5 each side).
+          schema: { type: string, enum: ['0', '1', 'false', 'true'], default: '0' }
+      security:
+        - bearerTicket: []
+      responses:
+        '200':
+          description: Board view
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [board, entries, me, total]
+                properties:
+                  board:
+                    $ref: '#/components/schemas/Board'
+                  entries:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Entry'
+                  me:
+                    nullable: true
+                    allOf:
+                      - $ref: '#/components/schemas/Me'
+                  total:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/leaderboards/{title}/{board}/scores:
+    post:
+      summary: Submit a score (best-only)
+      parameters:
+        - $ref: '#/components/parameters/title'
+        - $ref: '#/components/parameters/board'
+      security:
+        - bearerTicket: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [score]
+              additionalProperties: false
+              properties:
+                score:
+                  type: number
+                metadata:
+                  type: object
+                  description: Optional bounded object (<= 1024 bytes).
+      responses:
+        '200':
+          description: Submission result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [improved, personal_best, rank, achieved_at]
+                properties:
+                  improved:
+                    type: boolean
+                  personal_best:
+                    type: number
+                  rank:
+                    type: integer
+                  achieved_at:
+                    type: string
+                    format: date-time
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+components:
+  parameters:
+    title:
+      name: title
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[a-z0-9._-]{1,64}$'
+    board:
+      name: board
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[a-z0-9._-]{1,64}$'
+  securitySchemes:
+    bearerTicket:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Board:
+      type: object
+      required: [id, name, description, score_type, order, unit, visibility]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        score_type: { type: string, enum: [integer, decimal, duration_ms] }
+        order: { type: string, enum: [higher, lower] }
+        unit: { type: string }
+        visibility: { type: string, enum: [public, private] }
+    Entry:
+      type: object
+      required: [rank, account_id, display_name, score, achieved_at, is_me]
+      properties:
+        rank: { type: integer }
+        account_id: { type: string }
+        display_name: { type: string, nullable: true }
+        score: { type: number }
+        achieved_at: { type: string, format: date-time }
+        is_me: { type: boolean }
+    Me:
+      type: object
+      required: [rank, score, achieved_at]
+      properties:
+        rank: { type: integer }
+        score: { type: number }
+        achieved_at: { type: string, format: date-time }
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error: { type: string }
+        message: { type: string }
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Missing or invalid ticket
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Ticket not allowed for this path/title
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Unknown title or board
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Too many requests
+      headers:
+        Retry-After:
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }

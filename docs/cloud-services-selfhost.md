@@ -84,6 +84,44 @@ service in `identity/docker-compose.yml` when a service is introduced.
 3. Add `GET /healthz` and run migrations on startup before listening. Use the existing
    `http.Server` timeouts (read header 5 s, read/write 10 s, idle 60 s).
 
+## P4 leaderboards service (Sprint 110)
+
+`cmd/leaderboardd` implements the leaderboards API on the shared scaffold:
+`GET /api/v1/leaderboards/{title}`, `GET /api/v1/leaderboards/{title}/{board}`
+(`limit`, `around`), and `POST /api/v1/leaderboards/{title}/{board}/scores`.
+
+- **Database/role:** `playos_leaderboards`; set `PLAYOS_LEADERBOARDS_DB_PASSWORD` in
+  `identity/.env`, then on an existing cluster run
+  `./scripts/init-cloud-db.sh leaderboards` (fresh volumes create it automatically via
+  `02-cloud-service-dbs.sh`).
+- **Compose/Caddy:** service `leaderboardd` (internal port 8080, no host port) and the
+  Caddy route `handle /api/v1/leaderboards/*` **before** `handle /api/*`.
+- **Import board definitions** from a game manifest (admin CLI inside the container):
+
+  ```sh
+  docker compose --env-file versions.lock --env-file .env run --rm --no-deps leaderboardd \
+    /usr/local/bin/leaderboardd import-def \
+    --tenant playos --title com.example.game --manifest /path/to/manifest.json
+  ```
+
+  `manifest.json` contains up to 32 `leaderboards` objects (`id`, `name`,
+  `description`, `score_type` in `integer|decimal|duration_ms`, `order` in
+  `higher|lower`, `min`, `max`, `unit`, `visibility`). Re-import is idempotent;
+  changing `score_type`/`order`/`min`/`max` on an existing board ID is rejected
+  (`conflict`) — use a new board ID.
+- **Best-only semantics:** one row per `(tenant, title, board, account_id)`; `higher`
+  keeps max, `lower` keeps min; non-improving submissions return `improved:false`.
+  Rankings use `ROW_NUMBER()` with `achieved_at ASC, account_id ASC` tiebreak;
+  `around=1` returns the caller's neighborhood (±5) and `me` is always returned when a
+  personal entry exists.
+- **Auth/flow:** game tickets must have `aud=leaderboards`; `{title}` must equal the
+  ticket title; entries store `account_id` only (no email); metadata is a JSON object
+  ≤ 1024 bytes; writes are rate-limited per account.
+- **Smoke:** `scripts/public-smoke.sh` checks the leaderboards route rejects an
+  unauthenticated request with 401 JSON, and `scripts/test-public-config.sh` asserts the
+  Caddy route precedes `/api/*`.
+- **OpenAPI:** `api/leaderboards.yaml`.
+
 ## Backups and restore
 
 `identity/scripts/backup-postgres.sh` discovers `keycloak`, `playos_account` and every

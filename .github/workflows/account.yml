@@ -74,7 +74,9 @@ jobs:
           test -s docs/cloud-services-selfhost.md
 
       - name: OpenAPI YAML parses
-        run: python3 -c "import yaml; yaml.safe_load(open('api/openapi.yaml')); print('openapi ok')"
+        run: |
+          python3 -c "import yaml; yaml.safe_load(open('api/openapi.yaml')); print('openapi ok')"
+          python3 -c "import yaml; yaml.safe_load(open('api/leaderboards.yaml')); print('leaderboards openapi ok')"
 
       - name: Build mock and daemon
         run: |
@@ -102,6 +104,9 @@ jobs:
       - name: Build website BFF container
         run: docker build -t playos-web-ci -f Dockerfile.web .
 
+      - name: Build leaderboards container
+        run: docker build -t playos-leaderboardd-ci -f Dockerfile.leaderboardd .
+
       - name: Cleanup
         if: always()
-        run: docker image rm -f playos-accountd-ci playos-web-ci || true
+        run: docker image rm -f playos-accountd-ci playos-web-ci playos-leaderboardd-ci || true

@@ -63,6 +63,17 @@ fi
 site_code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -o /dev/null -w '%{http_code}' "$ORIGIN/" 2>/dev/null || echo 000)"
 [ "$site_code" = "200" ] && ok "site / -> 200" || bad "site / -> HTTP $site_code"
 
+# Leaderboards route is public but requires a game ticket (401 JSON without one).
+lb_body="$(mktemp)"
+lb_code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -o "$lb_body" -w '%{http_code}' \
+    "$ORIGIN/api/v1/leaderboards/probe/none" 2>/dev/null || echo 000)"
+if [ "$lb_code" = "401" ] && grep -q '"unauthenticated"' "$lb_body"; then
+    ok "/api/v1/leaderboards/* requires a ticket (HTTP 401 JSON)"
+else
+    bad "/api/v1/leaderboards/* returned HTTP $lb_code (expected 401 unauthenticated)"
+fi
+rm -f "$lb_body"
+
 # TLS certificate validity (public CA, matching hostname).
 if command -v openssl >/dev/null 2>&1; then
     OPENSSL_CA=()

@@ -23,6 +23,9 @@
 			header_up X-Forwarded-Host {host}
 		}
 	}
+	handle /api/v1/leaderboards/* {
+		reverse_proxy leaderboardd:8080
+	}
 	handle /api/* {
 		reverse_proxy accountd:8080
 	}

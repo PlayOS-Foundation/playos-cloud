@@ -39,6 +39,7 @@ jobs:
           CADDYFILE=./proxy/Caddyfile
           ACCOUNT_DB_PASSWORD=ci-account-db-password-s25
           ACCOUNTD_CLIENT_SECRET=ci-accountd-secret-s101
+          PLAYOS_LEADERBOARDS_DB_PASSWORD=ci-leaderboards-db-password-s110
           PLAYOS_REGISTER_RATE_LIMIT=20
           PLAYOS_TENANTS="playos=http://localhost:8080/realms/playos|http://keycloak:8080/realms/playos/protocol/openid-connect/certs"
           PLAYOS_ALLOWED_CLIENTS=playos-device
