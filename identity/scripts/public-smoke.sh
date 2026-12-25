@@ -77,7 +77,7 @@ rm -f "$lb_body"
 # Achievements route is public but requires a game ticket (401 JSON without one).
 ac_body="$(mktemp)"
 ac_code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -o "$ac_body" -w '%{http_code}' \
-    "$ORIGIN/api/v1/achievements/probe/none" 2>/dev/null || echo 000)"
+    "$ORIGIN/api/v1/achievements/probe" 2>/dev/null || echo 000)"
 if [ "$ac_code" = "401" ] && grep -q '"unauthenticated"' "$ac_body"; then
     ok "/api/v1/achievements/* requires a ticket (HTTP 401 JSON)"
 else
