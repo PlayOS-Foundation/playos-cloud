@@ -199,6 +199,9 @@ body#keycloak-bg.playos-auth::before {
 /* ── Card ───────────────────────────────────────────────────────────── */
 .pf-v5-c-login__main.playos-card {
   position: relative;
+  align-self: stretch;
+  width: 100%;
+  margin-block-end: 0;
   overflow: hidden;
   border: 1px solid var(--playos-outline);
   border-radius: var(--playos-card-radius);
