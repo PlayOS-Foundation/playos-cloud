@@ -343,6 +343,34 @@ body#keycloak-bg.playos-auth::before {
   color: rgba(160, 180, 205, 0.55);
 }
 
+/* Keep browser autofill and native password controls in the dark PlayOS style
+   (Chrome/Edge otherwise paint saved credentials as white capsules). */
+.pf-v5-c-form-control > input:-webkit-autofill,
+.pf-v5-c-form-control > input:-webkit-autofill:hover,
+.pf-v5-c-form-control > input:-webkit-autofill:focus,
+.pf-v5-c-form-control > input:-webkit-autofill:active,
+.pf-v5-c-form-control > input:autofill {
+  -webkit-box-shadow: 0 0 0 1000px #071a36 inset !important;
+  box-shadow: 0 0 0 1000px #071a36 inset !important;
+  -webkit-text-fill-color: var(--playos-text) !important;
+  color: var(--playos-text) !important;
+  caret-color: var(--playos-cyan) !important;
+  font-family: "IBM Plex Sans", sans-serif !important;
+  font-size: 15px !important;
+  transition: background-color 9999s ease-out 0s;
+}
+
+.pf-v5-c-form-control > input::-webkit-credentials-auto-fill-button,
+.pf-v5-c-form-control > input::-webkit-strong-password-auto-fill-button,
+.pf-v5-c-form-control > input::-ms-reveal,
+.pf-v5-c-form-control > input::-ms-clear {
+  display: none !important;
+  visibility: hidden !important;
+  width: 0 !important;
+  height: 0 !important;
+  pointer-events: none !important;
+}
+
 .pf-v5-c-form-control:focus-within {
   border-color: var(--playos-cyan) !important;
   background: rgba(5, 18, 40, 0.9) !important;
