@@ -103,6 +103,7 @@
       }
     ],
     "client": {
+      "playos-accountd": [],
       "playos-device": [],
       "realm-management": [
         {
@@ -773,12 +774,12 @@
       "authenticationFlowBindingOverrides": {},
       "fullScopeAllowed": true,
       "nodeReRegistrationTimeout": -1,
-      "protocolMappers": [],
       "defaultClientScopes": [
         "web-origins",
         "acr",
         "profile",
         "roles",
+        "service_account",
         "basic",
         "email"
       ],

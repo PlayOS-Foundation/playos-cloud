@@ -24,7 +24,8 @@ del(.id, .notBefore, .keycloakVersion)
 | if .roles.realm then .roles.realm |= (sort_by(.name) | map(sort_role_composites)) else . end
 | if .roles.client then .roles.client |= map_values(sort_by(.name) | map(sort_role_composites)) else . end
 | if .clients then .clients |= (map(
-      (if .defaultClientScopes then .defaultClientScopes |= sort else . end)
+      (if .attributes then .attributes |= del(.["client.secret.creation.time"]) else . end)
+      | (if .defaultClientScopes then .defaultClientScopes |= sort else . end)
       | (if .optionalClientScopes then .optionalClientScopes |= sort else . end)
       | sort_protocol_mappers
       | if (.attributes?["post.logout.redirect.uris"] // "") == "+"
