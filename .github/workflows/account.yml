@@ -9,6 +9,9 @@ on:
       - "migrations/**"
       - "daemon/**"
       - "tests/**"
+      - "identity/scripts/**"
+      - "identity/postgres/init/**"
+      - "docs/cloud-services-selfhost.md"
       - "go.mod"
       - "go.sum"
       - "Dockerfile"
@@ -23,6 +26,9 @@ on:
       - "migrations/**"
       - "daemon/**"
       - "tests/**"
+      - "identity/scripts/**"
+      - "identity/postgres/init/**"
+      - "docs/cloud-services-selfhost.md"
       - "go.mod"
       - "go.sum"
       - "Dockerfile"
@@ -57,6 +63,15 @@ jobs:
 
       - name: Go tests
         run: go test ./...
+
+      - name: Go vet
+        run: go vet ./...
+
+      - name: Shell script checks
+        run: |
+          bash -n identity/scripts/*.sh
+          sh -n identity/postgres/init/*.sh
+          test -s docs/cloud-services-selfhost.md
 
       - name: OpenAPI YAML parses
         run: python3 -c "import yaml; yaml.safe_load(open('api/openapi.yaml')); print('openapi ok')"

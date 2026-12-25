@@ -27,11 +27,23 @@ backup_db() {
     echo "backup: $out ($(wc -c < "$out") bytes)"
 }
 
-backup_db keycloak
-backup_db playos_account
+# Discover identity + every PlayOS service database (playos_*).
+mapfile -t dbs < <(
+    compose exec -T postgres psql -U keycloak -d postgres -tAc \
+        "SELECT datname FROM pg_database WHERE datname IN ('keycloak','playos_account') OR datname LIKE 'playos\\_%' ORDER BY datname" \
+        | tr -d '\r' | sed '/^$/d'
+)
+if [ "${#dbs[@]}" -eq 0 ]; then
+    echo "error: no databases discovered" >&2
+    exit 1
+fi
+
+for db in "${dbs[@]}"; do
+    backup_db "$db"
+done
 
 # Prune old dumps per database (keep newest KEEP).
-for db in keycloak playos_account; do
+for db in "${dbs[@]}"; do
     ls -1t "$BACKUP_DIR/${db}-"*.sql 2>/dev/null | tail -n +$((KEEP + 1)) | while IFS= read -r old; do
         rm -f "$old"
         echo "pruned: $old"

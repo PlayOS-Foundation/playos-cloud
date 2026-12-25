@@ -1,0 +1,137 @@
+# Self-hosting PlayOSUniverse cloud services (Sprint 109 scaffold)
+
+This guide describes the shared pattern for PlayOSUniverse cloud services beyond P1
+accounts: **P4 leaderboards** (`leaderboardd`, Sprint 110), **P5 achievements**
+(`achievementd`, Sprint 111) and future P2/P3/P6 services. The contract is
+[Part XV-A — Cloud Services](../../playos-spec/src/cloud-services.md).
+
+Every service is a separate Go binary, PostgreSQL database/role and Caddy route prefix
+behind the existing identity stack (`auth.playos.dev`). Services verify short-lived
+Ed25519 game tickets against the account service JWKS; they never receive refresh tokens
+or Keycloak credentials, and tenant/title come only from the verified claims.
+
+## Shared package: `internal/cloudsvc`
+
+| Piece | API | Purpose |
+|---|---|---|
+| Config | `LoadConfig() (Config, error)` | Reads `DATABASE_URL`, `PLAYOS_SERVICE_NAME`, `PLAYOS_TICKET_ISSUER`, `PLAYOS_TICKET_JWKS_URL`, `PLAYOS_TENANTS`, `PLAYOS_HTTP_ADDR`, `PLAYOS_RATE_LIMIT_PER_MINUTE` (default 120, 0 disables), `PLAYOS_TRUST_FORWARDED`. Fails fast on missing/invalid required values. |
+| Ticket verifier | `NewVerifier(ctx, cfg)`, `(*Verifier).VerifyTicket(raw)` | EdDSA JWT verification against account JWKS (cached 24 h, refreshed once on unknown `kid`, single-flight). Checks `alg`, `kid`, `iss`, `aud == service`, `tenant`, `title`, `sub`, `jti`, `exp` (±60 s), ticket lifetime ≤ 300 s. |
+| Auth middleware | `ServiceAuth(next, verifier, service, pathTitleParam)` | Requires `Authorization: Bearer <ticket>`, injects `TicketClaims` into the request context, rejects a path `{title}` mismatch with 403, returns JSON error envelopes (401 `unauthenticated`, 403 `forbidden`, 503 `unavailable`). |
+| Claims | `ClaimsFromContext(ctx)` | Read the verified `Tenant`, `Subject`, `Title`, `Audience`, `ID`, `IssuedAt`, `ExpiresAt`. Never read tenant/title from request bodies or query strings. |
+| JSON | `WriteJSON`, `WriteError` | `{"error":"code","message":"text"}` error envelope. Never log raw tickets or secrets. |
+| Rate limit | `NewRateLimiter(perMinute, trustForwarded)`, `(*RateLimiter).Middleware`, `LimitRequests` | Per-minute fixed window keyed by `tenant/account` after auth (IP fallback); 429 `rate_limited` with `Retry-After: 60`. |
+| Database | `OpenDB(ctx, dsn)`, `RunMigrations(ctx, db, fsys)`, `MigrationNames(fsys)` | PostgreSQL connection helper; embedded `.sql` migrations applied in lexical order under `pg_advisory_lock(hashtext('playos_cloud_migrations:' || current_database()))`. Migrations must be idempotent. |
+| Health | `HealthHandler(db, service)` | `GET /healthz` → `200 {"ok":true,"service":"..."}`, or `503` when the DB ping fails. |
+| Probe | `NewProbeHandler(verifier, db)` | Diagnostic `/healthz` + ticket-protected `/api/v1/probe/{title}` used by tests. |
+
+## Service configuration
+
+Environment (from `.env`/Compose; never committed):
+
+| Variable | Required | Meaning |
+|---|---|---|
+| `DATABASE_URL` | yes | `postgres://playos_<service>:<password>@postgres:5432/playos_<service>?sslmode=disable` |
+| `PLAYOS_SERVICE_NAME` | yes | Audience string (e.g. `leaderboards`, `achievements`), slug `[a-z0-9._-]{1,64}` |
+| `PLAYOS_TICKET_ISSUER` | yes | Ticket issuer (`https://auth.playos.dev` on the public deployment) |
+| `PLAYOS_TICKET_JWKS_URL` | no | Default `${PLAYOS_TICKET_ISSUER}/api/v1/.well-known/jwks.json`; on Compose use `http://accountd:8080/api/v1/.well-known/jwks.json` or the public issuer URL |
+| `PLAYOS_TENANTS` | yes | `tenant=issuer[|jwks_url]` list from `identity/.env`; only configured tenant names are accepted in tickets |
+| `PLAYOS_HTTP_ADDR` | no | Default `:8080`; internal Compose network only, never published to the host |
+| `PLAYOS_RATE_LIMIT_PER_MINUTE` | no | Default `120`; `0` disables |
+| `PLAYOS_TRUST_FORWARDED` | no | `1`/`true` trusts `X-Forwarded-For` for unauthenticated IP keys |
+
+## PostgreSQL database/role pattern
+
+Each service owns **one** database and least-privilege role named `playos_<service>`.
+It must never read or write `keycloak` or `playos_account`.
+
+**Existing cluster (including the VPS):** run the idempotent script with the service
+password in the environment or `.env`:
+
+```sh
+cd playos-cloud/identity
+PLAYOS_LEADERBOARDS_DB_PASSWORD='<random>' ./scripts/init-cloud-db.sh leaderboards
+```
+
+It creates/updates the role and database (safe to re-run), revokes `PUBLIC` connect from
+the service database, and revokes `PUBLIC` connect from `keycloak`/`playos_account` so
+one service role cannot connect to another database. It never prints the password.
+
+**Fresh volumes:** `identity/postgres/init/02-cloud-service-dbs.sh` creates a
+`playos_<service>` role/database for every `PLAYOS_<SERVICE>_DB_PASSWORD` variable
+present in the PostgreSQL container environment. Add the variable to the `postgres`
+service in `identity/docker-compose.yml` when a service is introduced.
+
+## Compose and Caddy integration
+
+1. Add the service to `identity/docker-compose.yml` with its own image/build context,
+   `DATABASE_URL`, `PLAYOS_SERVICE_NAME`, `PLAYOS_TICKET_ISSUER`,
+   `PLAYOS_TICKET_JWKS_URL`, `PLAYOS_TENANTS`, `PLAYOS_HTTP_ADDR`, and no host `ports:`.
+   `depends_on: postgres (healthy)`; keep `restart: unless-stopped`.
+2. Add the Caddy route **before** the generic `/api/*` handler:
+
+   ```caddyfile
+   handle /api/v1/leaderboards/* {
+       reverse_proxy leaderboardd:8080
+   }
+   handle /api/* {
+       reverse_proxy accountd:8080
+   }
+   ```
+
+   Existing `/api/v1/account`, `/api/v1/accounts`, `/api/v1/tickets` and
+   `/api/v1/.well-known/jwks.json` must continue to reach `accountd`. Only Caddy exposes
+   host 80/443; never publish a service port to the host.
+3. Add `GET /healthz` and run migrations on startup before listening. Use the existing
+   `http.Server` timeouts (read header 5 s, read/write 10 s, idle 60 s).
+
+## Backups and restore
+
+`identity/scripts/backup-postgres.sh` discovers `keycloak`, `playos_account` and every
+`playos_*` database, dumps each with `pg_dump -U keycloak` (cluster superuser), writes
+mode-600 timestamped files to `PLAYOS_BACKUP_DIR` (default
+`/var/backups/playos-identity`) and prunes to `PLAYOS_BACKUP_KEEP` (default 14) per
+database. The VPS cron runs it daily at 03:00 UTC; Hetzner snapshots are a second layer.
+
+Restore one service database:
+
+```sh
+cd playos-cloud/identity
+docker compose --env-file versions.lock --env-file .env stop <service>
+docker compose --env-file versions.lock --env-file .env exec -T postgres \
+  psql -U keycloak -d postgres -c 'DROP DATABASE IF EXISTS playos_<service>' \
+  -c 'CREATE DATABASE playos_<service> OWNER playos_<service>'
+docker compose --env-file versions.lock --env-file .env exec -T postgres \
+  psql -U keycloak -d playos_<service> < /var/backups/playos-identity/playos_<service>-<stamp>.sql
+docker compose --env-file versions.lock --env-file .env start <service>
+```
+
+## Tests and CI
+
+```sh
+# Go tests (scaffold + all services) in the Go container if Go is not installed on the host:
+docker run --rm -v "$PWD":/src -w /src golang:1.22-alpine go test ./...
+# Shell syntax:
+bash -n identity/scripts/*.sh && sh -n identity/postgres/init/*.sh
+# Optional real DB integration test for migrations:
+PLAYOS_TEST_DATABASE_URL='postgres://playos_probe:...@127.0.0.1:5432/playos_probe?sslmode=disable' \
+  go test ./internal/cloudsvc/...
+```
+
+`.github/workflows/account.yml` runs `go test ./...`, `go vet ./...`, the OpenAPI
+parse, and script syntax checks. `internal/cloudsvc` unit tests cover invalid/expired/
+wrong-audience/tenant/title tickets, JWKS `kid` rotation, tenant isolation, path-title
+mismatch, rate limiting and migration discovery; the DB migration test runs when
+`PLAYOS_TEST_DATABASE_URL` is set.
+
+## Security notes
+
+- Ticket `iss` is the ticket issuer (`PLAYOS_TICKET_ISSUER`), distinct from the Keycloak
+  realm issuer used by `PLAYOS_TENANTS`; `PLAYOS_TENANTS` supplies the allowed tenant
+  names for tickets.
+- `aud` must equal the service name; a ticket for `leaderboards` cannot call
+  `achievements`.
+- `title` must match the path `{title}` and comes from the game binding; games cannot
+  choose another title.
+- Never store emails or passwords in service tables; store `account_id` only.
+- Game scores/unlocks are untrusted client reports; enforce bounds/rate limits and keep
+  them out of entitlement decisions.

@@ -58,7 +58,11 @@ PostgreSQL, object storage (MinIO/S3-compatible), Redis, an auth server
   public deployment path is a single Hetzner Cloud VPS: `identity/deploy/hetzner-cloud-init.yaml`,
   `scripts/backup-postgres.sh`, and `docs/identity-vps-deploy.md`. The custom Keycloak login
   theme (`playos`, OpenXMB shell palette/typography) lives in `identity/keycloak/themes/playos`
-  and is selected by the realm's `loginTheme`. Sprint 25 adds the Go account service
+  and is selected by the realm's `loginTheme`. Sprint 109 adds the cloud-service scaffold
+  (`internal/cloudsvc` ticket verifier/JWKS cache, tenant middleware, rate limiter, JSON
+  helpers, migrations, health/probe), `identity/scripts/init-cloud-db.sh`, the generic
+  fresh-volume init hook, multi-database backup discovery and `docs/cloud-services-selfhost.md`.
+  Sprint 25 adds the Go account service
   (`cmd/accountd`, `internal/`, `api/openapi.yaml`), the C99 `daemon/`
   (`playos-account`), the TLS mock (`cmd/mock`) and daemon/account tests under
   `tests/`; see `docs/account-selfhost.md`. Never commit `.env`, rendered
