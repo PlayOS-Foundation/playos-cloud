@@ -10,8 +10,10 @@ For LAN-only testing, Caddy behavior, the realm contract, and rollback details s
 
 ## 0. What you need
 
-- A Hetzner Cloud account with billing enabled (CX22: 2 vCPU / 4 GB RAM / 40 GB disk,
-  about €4–6/month; a public IPv4 is included).
+- A Hetzner Cloud account with billing enabled. **CAX11** (2 Arm64/Ampere vCPU, 4 GB RAM,
+  40 GB NVMe, 20 TB traffic) is the current entry type — about €6.49/month including the
+  public IPv4, excl. VAT. CPX22 (2 AMD vCPU / 4 GB / 80 GB) is an x86 alternative at
+  €16.99–19.99/month depending on location.
 - An SSH key registered in Hetzner Cloud.
 - DNS control for `playos.dev` (GoDaddy). The `playos.dev` apex/Pages records stay
   unchanged; only `auth.playos.dev` points at the VPS.
@@ -23,7 +25,10 @@ For LAN-only testing, Caddy behavior, the realm contract, and rollback details s
 
 1. In Hetzner Cloud create a server:
    - **Image:** Ubuntu 24.04
-   - **Type:** CX22 (2 vCPU, 4 GB)
+   - **Type:** CAX11 (2 Arm64 vCPU, 4 GB) — Hetzner may only offer the Arm64 CAX11 here;
+     every pinned image (`keycloak:26.1`, `postgres:16-alpine`, `caddy:2.8.4-alpine`,
+     `golang:1.22-alpine`) publishes a `linux/arm64` manifest, and Docker builds `accountd`
+     and `web` natively on the server.
    - **Location:** closest to your users (e.g. Nuremberg/Falkenstein/Helsinki)
    - **SSH key:** your public key
    - **Public IPv4:** enabled (IPv6 optional)
