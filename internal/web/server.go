@@ -132,7 +132,6 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("/healthz", s.handleHealthz)
 	s.mux.HandleFunc("/auth/login", s.handleLogin)
 	s.mux.HandleFunc("/auth/register", s.handleRegister)
-	s.mux.HandleFunc("/auth/social/", s.handleSocial)
 	s.mux.HandleFunc("/auth/callback", s.handleCallback)
 	s.mux.HandleFunc("/auth/logout", s.handleLogout)
 	s.mux.HandleFunc("/auth/session", s.handleSession)
@@ -167,26 +166,14 @@ func (s *Server) siteDir() string {
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	s.beginAuth(w, r, false, "")
+	s.beginAuth(w, r, false)
 }
 
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
-	s.beginAuth(w, r, true, "")
+	s.beginAuth(w, r, true)
 }
 
-var socialProviders = map[string]bool{"google": true, "github": true}
-
-func (s *Server) handleSocial(w http.ResponseWriter, r *http.Request) {
-	provider := strings.TrimPrefix(r.URL.Path, "/auth/social/")
-	provider = strings.ToLower(strings.Trim(provider, "/"))
-	if !socialProviders[provider] {
-		http.Error(w, "unknown provider", http.StatusNotFound)
-		return
-	}
-	s.beginAuth(w, r, false, provider)
-}
-
-func (s *Server) beginAuth(w http.ResponseWriter, r *http.Request, register bool, provider string) {
+func (s *Server) beginAuth(w http.ResponseWriter, r *http.Request, register bool) {
 	next := cleanNext(r.URL.Query().Get("next"))
 	state := randToken(24)
 	verifier := randToken(32)
@@ -221,9 +208,6 @@ func (s *Server) beginAuth(w http.ResponseWriter, r *http.Request, register bool
 	}
 	if hint := strings.TrimSpace(r.URL.Query().Get("login_hint")); hint != "" {
 		q.Set("login_hint", hint)
-	}
-	if provider != "" {
-		q.Set("kc_idp_hint", provider)
 	}
 	loc := s.cfg.AuthURL
 	if strings.Contains(loc, "?") {

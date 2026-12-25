@@ -206,8 +206,9 @@ The `web` service (`playos-cloud/cmd/web`, `internal/web`) is the same-origin ba
 the Foundation website and the `playos-web` OIDC client:
 
 - `GET /auth/login?next=…` starts the authorization-code + PKCE (S256) flow against the
-  realm; `GET /auth/register` adds `prompt=create`; `GET /auth/social/{google|github}`
-  adds `kc_idp_hint`. `GET /auth/callback` exchanges the code server-side, verifies the
+  realm; `GET /auth/register` adds `prompt=create` (social provider buttons are
+  intentionally not offered until the IdPs are actually wired).
+  `GET /auth/callback` exchanges the code server-side, verifies the
   ID token (RS256 via realm JWKS, `iss`, `aud=playos-web`, `nonce`, `exp`), stores the
   session in memory and sets an HttpOnly `playos_session` cookie. `GET /auth/session`
   tells the static pages whether a live backend is present.
