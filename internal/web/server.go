@@ -393,10 +393,10 @@ var activateTmpl = template.Must(template.New("activate").Parse(`<!doctype html>
       <p class="auth-note"><a href="/auth/login?next=%2Factivate">Sign in to PlayOSUniverse</a></p>
       {{end}}
     </div>
-    <footer class="activate-footer">
+    <div class="activate-footer">
       <span class="activate-footer-mark">PlayOS</span>
       <span>One account across your console</span>
-    </footer>
+    </div>
   </div>
 </main>
 </body>
