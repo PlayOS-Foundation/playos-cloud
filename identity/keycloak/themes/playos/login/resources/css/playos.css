@@ -109,6 +109,7 @@ body#keycloak-bg.playos-auth::before {
   width: min(100%, 480px);
   max-width: 480px;
   margin: 0 auto;
+  padding: 0 !important;
   grid-template-columns: none;
   grid-template-areas: none;
 }
@@ -117,6 +118,24 @@ body#keycloak-bg.playos-auth::before {
 .pf-v5-c-login__container.playos-container:has(#kc-register-form) {
   width: min(100%, 640px);
   max-width: 640px;
+}
+
+/* PatternFly uses a grid form with a 24px gap; our groups already carry margins. */
+.pf-v5-c-form {
+  display: block !important;
+  gap: 0 !important;
+}
+
+.pf-v5-c-form__group:empty {
+  display: none !important;
+}
+
+.pf-v5-c-form__actions {
+  margin: 0 !important;
+}
+
+.pf-v5-c-form__actions > .pf-v5-c-button {
+  margin: 0 !important;
 }
 
 /* ── Header / brand ─────────────────────────────────────────────────── */
@@ -299,6 +318,8 @@ body#keycloak-bg.playos-auth::before {
 .pf-v5-c-form-control > input,
 .pf-v5-c-form-control > select,
 .pf-v5-c-form-control > textarea {
+  width: 100% !important;
+  min-width: 0;
   min-height: 46px;
   height: 46px;
   padding: 11px 14px !important;
@@ -306,6 +327,7 @@ body#keycloak-bg.playos-auth::before {
   border-radius: 12px !important;
   background: transparent !important;
   box-shadow: none !important;
+  outline: none !important;
   color: var(--playos-text) !important;
   font-family: "IBM Plex Sans", sans-serif;
   font-size: 15px;
@@ -338,8 +360,32 @@ body#keycloak-bg.playos-auth::before {
 .pf-v5-c-input-group {
   display: flex;
   align-items: stretch;
-  gap: 8px;
-  border: 0;
+  gap: 0;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--playos-outline) !important;
+  border-radius: 12px;
+  background: rgba(4, 14, 32, 0.72);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.pf-v5-c-input-group:focus-within {
+  border-color: var(--playos-cyan) !important;
+  background: rgba(5, 18, 40, 0.9);
+  box-shadow: 0 0 0 3px rgba(56, 182, 255, 0.16), inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.pf-v5-c-input-group .pf-v5-c-form-control,
+.pf-v5-c-input-group .pf-v5-c-form-control:focus-within {
+  border: 0 !important;
+  border-radius: 12px 0 0 12px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.pf-v5-c-input-group .pf-v5-c-form-control > input {
+  border-radius: 12px 0 0 12px !important;
 }
 
 .pf-v5-c-input-group__item {
@@ -351,20 +397,17 @@ body#keycloak-bg.playos-auth::before {
   flex: 1 1 auto;
 }
 
-.pf-v5-c-input-group {
-  gap: 4px;
-}
-
 .pf-v5-c-button.pf-m-control {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  min-width: 44px;
+  width: 46px;
+  min-width: 46px;
+  height: 100%;
   min-height: 46px;
   padding: 0;
   border: 0 !important;
-  border-radius: 10px !important;
+  border-radius: 0 12px 12px 0 !important;
   background: transparent !important;
   color: var(--playos-text-muted) !important;
   box-shadow: none !important;
@@ -417,6 +460,16 @@ body#keycloak-bg.playos-auth::before {
 .pf-v5-c-input-group__item,
 .pf-v5-c-input-group__item:where(:not(:first-child)) {
   margin-inline-start: 0 !important;
+}
+
+.pf-v5-c-input-group .pf-v5-c-input-group__item.pf-m-fill {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pf-v5-c-input-group .pf-v5-c-input-group__item:not(.pf-m-fill) {
+  flex: 0 0 46px;
+  min-width: 46px;
 }
 
 .pf-v5-c-button.pf-m-control:has(> i.fa-eye-slash)::before {
@@ -684,9 +737,10 @@ a:focus-visible {
 /* Registration: use the wider card for paired fields on desktop. */
 @media (min-width: 760px) {
   #kc-register-form {
-    display: grid;
+    display: grid !important;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     column-gap: 16px;
+    row-gap: 0;
     align-items: start;
   }
 
