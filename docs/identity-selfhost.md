@@ -100,7 +100,24 @@ chmod 600 .env
 ./scripts/public-preflight.sh    # public cutover preflight (ports/DNS/WAN/env)
 ./scripts/update-public-origin.sh  # user-preserving live realm origin/hardening update
 ./scripts/public-smoke.sh        # off-LAN DNS/TLS/issuer/admin-blocked/session checks
+./scripts/test-public-local.sh   # Sprint 103 disposable local public-stack rehearsal
 ```
+
+### Local public-stack rehearsal (no VPS/router needed)
+
+`./scripts/test-public-local.sh` starts a disposable Compose project
+(`playos-public-test`, separate network/volumes, host ports 18080/18443/18081, dummy secrets,
+local Caddy internal CA, origin `https://auth.lvh.me:18443`) that mirrors the public
+single-host deployment, then tears it down without touching the live LAN stack. It exercises:
+
+- realm import + `update-public-origin.sh` + `check-drift.sh`;
+- `/admin*` and `/realms/master*` returning 404 externally, public issuer and TLS;
+- contract tests over public HTTPS with the loopback `KEYCLOAK_ADMIN_BASE` seam
+  (`SKIP_BROKER_TEST=1` skips the server-side broker fixture because the local CA is not in
+  Keycloak's truststore; CI runs the full fixture with localhost);
+- `public-smoke.sh` (local CA via `SMOKE_CACERT`, `CHECK_HTTP=0`);
+- BFF login → `/auth/session`, `/activate` redirect to Keycloak device verification, and
+  `/auth/register` → Keycloak `prompt=create`.
 
 Verify discovery:
 

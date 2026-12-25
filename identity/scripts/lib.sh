@@ -58,7 +58,8 @@ load_defaults() {
 
 # Use .env as the compose env file when it exists (scripts sourced env already).
 compose() {
-    local args=(-f "$IDENTITY_DIR/docker-compose.yml" --env-file "$IDENTITY_DIR/versions.lock")
+    local compose_file="${PLAYOS_IDENTITY_COMPOSE_FILE:-$IDENTITY_DIR/docker-compose.yml}"
+    local args=(-f "$compose_file" --env-file "$IDENTITY_DIR/versions.lock")
     if [ -f "${PLAYOS_ENV_FILE:-$IDENTITY_DIR/.env}" ]; then
         args+=(--env-file "${PLAYOS_ENV_FILE:-$IDENTITY_DIR/.env}")
     fi

@@ -11,8 +11,17 @@ load_defaults
 
 ORIGIN="${1:-${KC_HOSTNAME:-https://${PROXY_DOMAIN}}}"
 ORIGIN="${ORIGIN%/}"
-HOST="${ORIGIN#https://}"
-HOST="${HOST%%/*}"
+HOSTPORT="${ORIGIN#https://}"
+HOSTPORT="${HOSTPORT%%/*}"
+HOST="${HOSTPORT%%:*}"
+TLS_PORT="${HOSTPORT##*:}"
+if [ "$TLS_PORT" = "$HOSTPORT" ] || [ -z "$TLS_PORT" ]; then
+    TLS_PORT=443
+fi
+CURL_TLS=()
+if [ -n "${SMOKE_CACERT:-}" ]; then
+    CURL_TLS=(--cacert "$SMOKE_CACERT")
+fi
 
 fail=0
 ok()  { printf 'ok   %s\n' "$*"; }
@@ -21,7 +30,7 @@ bad() { printf 'FAIL %s\n' "$*" >&2; fail=1; }
 echo "== public identity smoke: $ORIGIN =="
 
 # Discovery + issuer/endpoints
-disc="$(curl -fsS --max-time 20 "$ORIGIN/realms/${REALM_NAME}/.well-known/openid-configuration" 2>/dev/null)" \
+disc="$(curl -fsS "${CURL_TLS[@]}" --max-time 20 "$ORIGIN/realms/${REALM_NAME}/.well-known/openid-configuration" 2>/dev/null)" \
     || { bad "discovery endpoint unreachable: $ORIGIN/realms/${REALM_NAME}/.well-known/openid-configuration"; disc=""; }
 if [ -n "$disc" ]; then
     issuer="$(jq -r .issuer <<<"$disc")"
@@ -36,7 +45,7 @@ fi
 
 # Admin console and master realm must not be reachable publicly.
 for path in /admin/ /realms/master/.well-known/openid-configuration; do
-    code="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$ORIGIN$path" 2>/dev/null || echo 000)"
+    code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -o /dev/null -w '%{http_code}' "$ORIGIN$path" 2>/dev/null || echo 000)"
     if [ "$code" = "403" ] || [ "$code" = "404" ]; then
         ok "$path denied externally (HTTP $code)"
     else
@@ -45,24 +54,28 @@ for path in /admin/ /realms/master/.well-known/openid-configuration; do
 done
 
 # BFF session probe + site.
-session="$(curl -fsS --max-time 15 "$ORIGIN/auth/session" 2>/dev/null || true)"
+session="$(curl -fsS "${CURL_TLS[@]}" --max-time 15 "$ORIGIN/auth/session" 2>/dev/null || true)"
 if jq -e '.enabled == true' >/dev/null 2>&1 <<<"$session"; then
     ok "/auth/session -> enabled"
 else
     bad "/auth/session did not report enabled: ${session:-<empty>}"
 fi
-site_code="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$ORIGIN/" 2>/dev/null || echo 000)"
+site_code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -o /dev/null -w '%{http_code}' "$ORIGIN/" 2>/dev/null || echo 000)"
 [ "$site_code" = "200" ] && ok "site / -> 200" || bad "site / -> HTTP $site_code"
 
 # TLS certificate validity (public CA, matching hostname).
 if command -v openssl >/dev/null 2>&1; then
-    cert="$(openssl s_client -connect "$HOST:443" -servername "$HOST" </dev/null 2>/dev/null \
+    OPENSSL_CA=()
+    if [ -n "${SMOKE_CACERT:-}" ]; then
+        OPENSSL_CA=(-CAfile "$SMOKE_CACERT")
+    fi
+    cert="$(openssl s_client -connect "$HOST:$TLS_PORT" -servername "$HOST" </dev/null 2>/dev/null \
         | openssl x509 -noout -issuer -subject -dates 2>/dev/null || true)"
-    if [ -n "$cert" ] && openssl s_client -connect "$HOST:443" -servername "$HOST" -verify_return_error </dev/null >/dev/null 2>&1; then
-        ok "TLS certificate verified for $HOST"
+    if [ -n "$cert" ] && openssl s_client -connect "$HOST:$TLS_PORT" -servername "$HOST" -verify_return_error "${OPENSSL_CA[@]}" </dev/null >/dev/null 2>&1; then
+        ok "TLS certificate verified for $HOST:$TLS_PORT"
         printf '%s\n' "$cert" | sed 's/^/     /'
     else
-        bad "TLS certificate verification failed for $HOST"
+        bad "TLS certificate verification failed for $HOST:$TLS_PORT"
     fi
 fi
 

@@ -809,6 +809,10 @@ class VerifiedEmailNegativeTests(unittest.TestCase):
     broker_secret = None
 
     def setUp(self):
+        if os.environ.get("SKIP_BROKER_TEST") == "1":
+            raise unittest.SkipTest(
+                "SKIP_BROKER_TEST=1 (server-side broker callback needs a publicly trusted cert)"
+            )
         # Ensure existing player account is present.
         self.player_uid = ADMIN.ensure_user(
             PLAYER_USER, PLAYER_EMAIL, PLAYER_PASS, roles=["player"]
