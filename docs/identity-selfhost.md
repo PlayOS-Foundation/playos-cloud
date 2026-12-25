@@ -76,6 +76,8 @@ git-ignored and must never be committed.
 | `PLAYOS_ALLOWED_CLIENTS` | no | Access-token `azp` allowlist (default `playos-device`) |
 | `PLAYOS_TICKET_ISSUER` | no | Ticket `iss`; must equal the device's `universe-url` |
 | `PLAYOS_TICKET_KEYS` / `PLAYOS_TICKET_ACTIVE_KID` | **yes** (keys) / no | Ed25519 ticket signing key set and active kid |
+| `ACCOUNTD_CLIENT_SECRET` | **yes** | Secret for the `playos-accountd` Keycloak service-account client (injected by `apply-secrets.sh`; empty disables on-device registration) |
+| `PLAYOS_REGISTER_RATE_LIMIT` | no | `POST /api/v1/accounts` per-client hourly limit (default 20; 0 disables) |
 
 Discord and Facebook are not configured in v1 (Discord has no built-in Keycloak provider;
 Facebook needs app review). They are documented as post-v1 in Sprint 27.
@@ -130,6 +132,7 @@ and CI (fresh database). Back up PostgreSQL before any forced re-import; see
 | Device code lifespan / poll interval | `oauth2DeviceCodeLifespan=600`, `oauth2DevicePollingInterval=5` |
 | `playos-web` | public, standard flow, **PKCE S256 required**, direct/implicit off, redirects `${PLAYOS_WEB_ORIGIN}/auth/callback` and `http://localhost:3000/auth/callback`, web origins matching |
 | `playos-device` | public, device grant enabled (`oauth2.device.authorization.grant.enabled=true`), direct access grants enabled for Sprint 25's password grant, no redirect URIs |
+| `playos-accountd` | confidential service-account client (no standard/direct flows); secret injected by `apply-secrets.sh`; realm-management roles `manage-users` + `view-users`; used by accountd for Sprint 101 on-device registration (player-only) |
 | Claims | both clients carry `sub`, `email`, `email_verified`, `preferred_username`, `roles`, `tenant` in **both ID and access tokens** |
 
 `playos-web` gets explicit protocol mappers for email, email verification, preferred

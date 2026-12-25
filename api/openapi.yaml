@@ -36,6 +36,30 @@ paths:
                 $ref: '#/components/schemas/Account'
         '401':
           $ref: '#/components/responses/Error'
+  /api/v1/accounts:
+    post:
+      summary: Create a player-only PlayOSUniverse account (on-device registration)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAccountRequest'
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateAccountResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /api/v1/tickets:
     post:
       summary: Mint a scoped session ticket
@@ -117,6 +141,36 @@ components:
           type: string
           nullable: true
         tenant:
+          type: string
+    CreateAccountRequest:
+      type: object
+      required: [email, username, password]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+        username:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{2,31}$'
+        password:
+          type: string
+          minLength: 10
+        display_name:
+          type: string
+          maxLength: 64
+    CreateAccountResponse:
+      type: object
+      required: [ok, account_id, username, email]
+      properties:
+        ok:
+          type: boolean
+          enum: [true]
+        account_id:
+          type: string
+        username:
+          type: string
+        email:
           type: string
     TicketRequest:
       type: object

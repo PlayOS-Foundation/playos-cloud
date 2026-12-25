@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Inject social IdP client secrets from the environment into the live realm.
+# Inject social IdP and service-account client secrets from the environment
+# into the live realm.
 # Secrets are never printed or written to the repo.
 set -euo pipefail
 
@@ -47,5 +48,70 @@ apply_provider() {
     fi
 }
 
+apply_accountd() {
+    local secret="${ACCOUNTD_CLIENT_SECRET:-}"
+    if [ -z "$secret" ]; then
+        echo "service account 'playos-accountd': secret not configured (registration disabled)"
+        return 0
+    fi
+    local client_id
+    client_id="$(kc_probe GET "/admin/realms/$REALM_NAME/clients?clientId=playos-accountd" \
+        --fail --max-time 15 -H "Authorization: Bearer $token" | jq -r '.[0].id // empty')"
+    if [ -z "$client_id" ]; then
+        echo "error: client 'playos-accountd' not found in realm '$REALM_NAME'" >&2
+        return 1
+    fi
+    local current updated status
+    current="$(kc_probe GET "/admin/realms/$REALM_NAME/clients/$client_id" \
+        --fail --max-time 15 -H "Authorization: Bearer $token")"
+    updated="$(jq --arg secret "$secret" '.secret = $secret' <<<"$current")"
+    status="$(kc_probe PUT "/admin/realms/$REALM_NAME/clients/$client_id" \
+        -o /dev/null -w '%{http_code}' --max-time 15 \
+        -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+        --data-binary @- <<<"$updated")"
+    if [ "$status" != "204" ]; then
+        echo "error: failed to set playos-accountd client secret (HTTP $status)" >&2
+        return 1
+    fi
+
+    # Least-privilege service account: manage-users + view-users on realm-management.
+    local sa_user rm_client rm_id roles status_roles
+    sa_user="$(kc_probe GET "/admin/realms/$REALM_NAME/clients/$client_id/service-account-user" \
+        --fail --max-time 15 -H "Authorization: Bearer $token" | jq -r '.id // empty')"
+    if [ -z "$sa_user" ]; then
+        sa_user="$(kc_probe GET "/admin/realms/$REALM_NAME/users?username=service-account-playos-accountd&exact=true" \
+            --fail --max-time 15 -H "Authorization: Bearer $token" | jq -r '.[0].id // empty')"
+    fi
+    if [ -z "$sa_user" ]; then
+        echo "error: playos-accountd service-account user not found" >&2
+        return 1
+    fi
+    rm_id="$(kc_probe GET "/admin/realms/$REALM_NAME/clients?clientId=realm-management" \
+        --fail --max-time 15 -H "Authorization: Bearer $token" | jq -r '.[0].id // empty')"
+    if [ -z "$rm_id" ]; then
+        echo "error: realm-management client not found" >&2
+        return 1
+    fi
+    roles="["
+    local role rep sep=""
+    for role in manage-users view-users; do
+        rep="$(kc_probe GET "/admin/realms/$REALM_NAME/clients/$rm_id/roles/$role" \
+            --fail --max-time 15 -H "Authorization: Bearer $token")"
+        roles="${roles}${sep}${rep}"
+        sep=","
+    done
+    roles="${roles}]"
+    status_roles="$(kc_probe POST "/admin/realms/$REALM_NAME/users/$sa_user/role-mappings/clients/$rm_id" \
+        -o /dev/null -w '%{http_code}' --max-time 15 \
+        -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+        --data-binary @- <<<"$roles")"
+    if [ "$status_roles" != "204" ] && [ "$status_roles" != "200" ]; then
+        echo "error: failed to map playos-accountd roles (HTTP $status_roles)" >&2
+        return 1
+    fi
+    echo "service account 'playos-accountd': secret injected, roles manage-users + view-users"
+}
+
 apply_provider google "$GOOGLE_CLIENT_ID" "$GOOGLE_CLIENT_SECRET"
 apply_provider github "$GITHUB_CLIENT_ID" "$GITHUB_CLIENT_SECRET"
+apply_accountd

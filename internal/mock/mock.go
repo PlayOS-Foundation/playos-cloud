@@ -38,18 +38,18 @@ type user struct {
 }
 
 type deviceCode struct {
-	UserCode    string
-	State       string // pending, approved, denied, expired
-	User        user
-	ExpiresAt   time.Time
-	Interval    int
-	LastPoll    time.Time
+	UserCode  string
+	State     string // pending, approved, denied, expired
+	User      user
+	ExpiresAt time.Time
+	Interval  int
+	LastPoll  time.Time
 }
 
 type server struct {
-	cfg      Config
-	rsaKey   *rsa.PrivateKey
-	rsaKid   string
+	cfg        Config
+	rsaKey     *rsa.PrivateKey
+	rsaKid     string
 	ticketPriv ed25519.PrivateKey
 	ticketKid  string
 
@@ -127,7 +127,9 @@ func New(cfg Config) (*http.ServeMux, *server, error) {
 	return mux, s, nil
 }
 
-func (s *server) issuer() string { return strings.TrimRight(s.cfg.BaseURL, "/") + "/realms/" + s.cfg.Realm }
+func (s *server) issuer() string {
+	return strings.TrimRight(s.cfg.BaseURL, "/") + "/realms/" + s.cfg.Realm
+}
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")

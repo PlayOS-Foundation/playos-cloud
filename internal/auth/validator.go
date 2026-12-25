@@ -35,12 +35,12 @@ type cachedSet struct {
 }
 
 type Validator struct {
-	cfg      *tenancy.Config
-	client   *http.Client
-	mu       sync.Mutex
-	cache    map[string]cachedSet
-	skew     int64
-	nowFunc  func() time.Time
+	cfg     *tenancy.Config
+	client  *http.Client
+	mu      sync.Mutex
+	cache   map[string]cachedSet
+	skew    int64
+	nowFunc func() time.Time
 }
 
 func NewValidator(cfg *tenancy.Config) *Validator {

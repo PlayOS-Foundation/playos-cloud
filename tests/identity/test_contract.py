@@ -658,6 +658,47 @@ class RoleTests(unittest.TestCase):
         )
 
 
+class RegistrationClientTests(unittest.TestCase):
+    """Sprint 101: playos-accountd service account is least-privilege."""
+
+    def test_service_account_client_and_roles(self):
+        status, clients = ADMIN.api("GET", "/clients?clientId=playos-accountd")
+        self.assertEqual(status, 200)
+        self.assertTrue(clients, "playos-accountd client missing")
+        client = clients[0]
+        self.assertFalse(client.get("publicClient", True))
+        self.assertTrue(client.get("serviceAccountsEnabled", False))
+        self.assertFalse(client.get("standardFlowEnabled", True))
+        self.assertFalse(client.get("directAccessGrantsEnabled", True))
+        cid = client["id"]
+        status, sa = ADMIN.api("GET", f"/clients/{cid}/service-account-user")
+        self.assertEqual(status, 200, f"service account user: {sa}")
+        status, rm_clients = ADMIN.api(
+            "GET", "/clients?clientId=" + urllib.parse.quote("realm-management")
+        )
+        self.assertEqual(status, 200)
+        rm_id = rm_clients[0]["id"]
+        status, mappings = ADMIN.api(
+            "GET", f"/users/{sa['id']}/role-mappings/clients/{rm_id}"
+        )
+        self.assertEqual(status, 200)
+        names = {r["name"] for r in mappings}
+        self.assertEqual(names, {"manage-users", "view-users"})
+        secret = os.environ.get("ACCOUNTD_CLIENT_SECRET", "")
+        if secret:
+            status, body = json_request(
+                "POST",
+                f"{KEYCLOAK_BASE}/realms/{REALM}/protocol/openid-connect/token",
+                data={
+                    "grant_type": "client_credentials",
+                    "client_id": "playos-accountd",
+                    "client_secret": secret,
+                },
+                form=True,
+            )
+            self.assertEqual(status, 200, f"service account token failed: {status}")
+
+
 class SocialIdpTests(unittest.TestCase):
     def test_google_and_github_configured_without_trust_email(self):
         status, providers = ADMIN.api("GET", "/identity-provider/instances")

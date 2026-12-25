@@ -843,6 +843,142 @@ static void password_link(struct account_state *st, struct work_item *w)
     }
 }
 
+static const char *register_error_from_resp(const struct http_resp *r)
+{
+    static char out[64];
+    out[0] = '\0';
+    if (r->curl_code != 0) return curl_err_code(r);
+    char e[64] = {0};
+    if (r->body) json_get_string(r->body, r->len, "error", e, sizeof(e));
+    if (strcmp(e, "invalid_request") == 0 || strcmp(e, "invalid_email") == 0 ||
+        strcmp(e, "invalid_username") == 0 || strcmp(e, "weak_password") == 0 ||
+        strcmp(e, "email_in_use") == 0 || strcmp(e, "username_in_use") == 0 ||
+        strcmp(e, "rate_limited") == 0 || strcmp(e, "offline") == 0 ||
+        strcmp(e, "timeout") == 0 || strcmp(e, "denied") == 0 ||
+        strcmp(e, "unsupported") == 0) {
+        snprintf(out, sizeof(out), "%s", e);
+        return out;
+    }
+    if (r->status == 429) return "rate_limited";
+    if (r->status == 400) return "invalid_request";
+    if (r->status == 503) return "offline";
+    if (r->status == 403) return "denied";
+    if (r->status == 409) {
+        char msg[128] = {0};
+        if (r->body) json_get_string(r->body, r->len, "message", msg, sizeof(msg));
+        for (char *p = msg; *p; p++)
+            if (*p >= 'A' && *p <= 'Z') *p = (char)(*p - 'A' + 'a');
+        if (strstr(msg, "username")) return "username_in_use";
+        return "email_in_use";
+    }
+    return "denied";
+}
+
+static void register_link(struct account_state *st, struct work_item *w)
+{
+    char esc_email[520], esc_user[160], esc_name[160], esc_pass[520];
+    if (json_escape(w->email, esc_email, sizeof(esc_email)) < 0 ||
+        json_escape(w->username, esc_user, sizeof(esc_user)) < 0 ||
+        json_escape(w->display_name, esc_name, sizeof(esc_name)) < 0 ||
+        json_escape(w->password, esc_pass, sizeof(esc_pass)) < 0) {
+        pthread_mutex_lock(&st->lock);
+        st->flow.active = 0;
+        pthread_mutex_unlock(&st->lock);
+        reply_shell_error(st, w->client_fd, "invalid_request");
+        return;
+    }
+    char body[2048];
+    int n = snprintf(body, sizeof(body),
+                     "{\"email\":\"%s\",\"username\":\"%s\","
+                     "\"password\":\"%s\",\"display_name\":\"%s\"}",
+                     esc_email, esc_user, esc_pass, esc_name);
+    memset(esc_pass, 0, sizeof(esc_pass));
+    if (n <= 0 || (size_t)n >= sizeof(body)) {
+        memset(body, 0, sizeof(body));
+        pthread_mutex_lock(&st->lock);
+        st->flow.active = 0;
+        pthread_mutex_unlock(&st->lock);
+        reply_shell_error(st, w->client_fd, "invalid_request");
+        return;
+    }
+    char url[720];
+    snprintf(url, sizeof(url), "%s/api/v1/accounts", st->cfg.universe_url);
+    struct http_resp r;
+    int rc = http_post_json(&st->cfg, url, NULL, body, 15000, &r);
+    memset(body, 0, sizeof(body));
+    if (rc != 0 || r.status != 201) {
+        const char *code = register_error_from_resp(&r);
+        http_resp_free(&r);
+        pthread_mutex_lock(&st->lock);
+        st->flow.active = 0;
+        pthread_mutex_unlock(&st->lock);
+        reply_shell_error(st, w->client_fd, code && code[0] ? code : "offline");
+        return;
+    }
+    http_resp_free(&r);
+
+    /* Account exists; link the profile using the playos-device password grant. */
+    char form[P25_MAX_TOKEN + 1024];
+    form[0] = '\0';
+    form_escape_append("grant_type", "password", form, sizeof(form));
+    form_escape_append("client_id", "playos-device", form, sizeof(form));
+    form_escape_append("username", w->email, form, sizeof(form));
+    form_escape_append("password", w->password, form, sizeof(form));
+    form_escape_append("scope", "openid profile email", form, sizeof(form));
+    rc = oauth_token_post(st, form, 10000, &r);
+    volatile char *vp = w->password;
+    for (size_t i = 0; i < sizeof(w->password); i++) vp[i] = 0;
+    if (rc != 0 || r.status != 200) {
+        http_resp_free(&r);
+        pthread_mutex_lock(&st->lock);
+        st->flow.active = 0;
+        pthread_mutex_unlock(&st->lock);
+        reply_shell_error(st, w->client_fd, "link_failed");
+        return;
+    }
+    char access[P25_MAX_TOKEN] = {0}, refresh[P25_MAX_TOKEN] = {0};
+    int ok = json_get_string(r.body, r.len, "access_token", access, sizeof(access)) == 0 &&
+             json_get_string(r.body, r.len, "refresh_token", refresh, sizeof(refresh)) == 0;
+    http_resp_free(&r);
+    if (!ok) {
+        pthread_mutex_lock(&st->lock);
+        st->flow.active = 0;
+        pthread_mutex_unlock(&st->lock);
+        reply_shell_error(st, w->client_fd, "link_failed");
+        return;
+    }
+    char name[P25_MAX_ACCOUNT] = {0}, err[32] = {0};
+    int lr = link_success(st, w->profile_id, access, refresh, name, sizeof(name),
+                          err, sizeof(err));
+    memset(access, 0, sizeof(access));
+    memset(refresh, 0, sizeof(refresh));
+    char account_id[65] = {0};
+    pthread_mutex_lock(&st->lock);
+    st->flow.active = 0;
+    if (lr == 0) {
+        struct profile_state *p = NULL;
+        if (profile_load_locked(st, w->profile_id, &p) == 0)
+            snprintf(account_id, sizeof(account_id), "%s", p->account_id);
+        snprintf(st->flow.profile_id, sizeof(st->flow.profile_id), "%s", w->profile_id);
+        snprintf(st->flow.state, sizeof(st->flow.state), "linked");
+        snprintf(st->flow.account_name, sizeof(st->flow.account_name), "%s", name);
+    }
+    pthread_mutex_unlock(&st->lock);
+    if (lr == 0) {
+        char en[P25_MAX_ACCOUNT * 2], ei[160];
+        json_escape(name, en, sizeof(en));
+        json_escape(account_id, ei, sizeof(ei));
+        char msg[512];
+        snprintf(msg, sizeof(msg),
+                 "{\"v\":1,\"type\":\"AccountRegisterReply\",\"ok\":true,"
+                 "\"state\":\"linked\",\"account_id\":\"%s\",\"account_name\":\"%s\"}",
+                 ei, en);
+        account_reply_shell(st, w->client_fd, msg);
+    } else {
+        reply_shell_error(st, w->client_fd, err[0] ? err : "link_failed");
+    }
+}
+
 static void refresh_worker(struct account_state *st, struct work_item *w)
 {
     char access[P25_MAX_TOKEN] = {0}, err[32] = {0};
@@ -1004,6 +1140,9 @@ static void *worker_main(void *arg)
             break;
         case WORK_LINK_PASSWORD:
             password_link(st, w);
+            break;
+        case WORK_REGISTER:
+            register_link(st, w);
             break;
         case WORK_POLL_DEVICE:
             device_poll_once(st);
@@ -1282,6 +1421,65 @@ static void handle_shell(struct account_state *st, int fd, const char *json,
         w->client_fd = fd;
         snprintf(w->profile_id, sizeof(w->profile_id), "%s", pid);
         snprintf(w->email, sizeof(w->email), "%s", email);
+        snprintf(w->password, sizeof(w->password), "%s", password);
+        memset(password, 0, sizeof(password));
+        if (queue_push(st, w) != 0) {
+            memset(w->password, 0, sizeof(w->password));
+            free(w);
+            reply_shell_error(st, fd, "busy");
+        }
+        return;
+    }
+    if (strcmp(type, "AccountRegister") == 0) {
+        char email[256] = {0}, username[65] = {0}, password[256] = {0};
+        char display_name[65] = {0};
+        if (json_get_string(json, len, "email", email, sizeof(email)) != 0 ||
+            json_get_string(json, len, "username", username, sizeof(username)) != 0 ||
+            json_get_string(json, len, "password", password, sizeof(password)) != 0 ||
+            !email[0] || !username[0] || !password[0]) {
+            memset(password, 0, sizeof(password));
+            reply_shell_error(st, fd, "invalid_request");
+            return;
+        }
+        if (json_get_string(json, len, "display_name", display_name,
+                            sizeof(display_name)) != 0)
+            display_name[0] = '\0';
+        pthread_mutex_lock(&st->lock);
+        if (st->flow.active) {
+            pthread_mutex_unlock(&st->lock);
+            memset(password, 0, sizeof(password));
+            reply_shell_error(st, fd, "busy");
+            return;
+        }
+        struct profile_state *p = NULL;
+        if (profile_load_locked(st, pid, &p) < 0) {
+            pthread_mutex_unlock(&st->lock);
+            memset(password, 0, sizeof(password));
+            reply_shell_error(st, fd, "io");
+            return;
+        }
+        if (p->state == ACCT_LINKED) {
+            pthread_mutex_unlock(&st->lock);
+            memset(password, 0, sizeof(password));
+            reply_shell_error(st, fd, "already_linked");
+            return;
+        }
+        st->flow.active = 1;
+        st->flow.poll_queued = 0;
+        snprintf(st->flow.profile_id, sizeof(st->flow.profile_id), "%s", pid);
+        snprintf(st->flow.state, sizeof(st->flow.state), "pending");
+        pthread_mutex_unlock(&st->lock);
+        struct work_item *w = work_new(WORK_REGISTER);
+        if (!w) {
+            memset(password, 0, sizeof(password));
+            reply_shell_error(st, fd, "io");
+            return;
+        }
+        w->client_fd = fd;
+        snprintf(w->profile_id, sizeof(w->profile_id), "%s", pid);
+        snprintf(w->email, sizeof(w->email), "%s", email);
+        snprintf(w->username, sizeof(w->username), "%s", username);
+        snprintf(w->display_name, sizeof(w->display_name), "%s", display_name);
         snprintf(w->password, sizeof(w->password), "%s", password);
         memset(password, 0, sizeof(password));
         if (queue_push(st, w) != 0) {

@@ -6,14 +6,18 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/PlayOS-Foundation/playos-cloud/internal/accounts"
 	"github.com/PlayOS-Foundation/playos-cloud/internal/auth"
 	"github.com/PlayOS-Foundation/playos-cloud/internal/httpapi"
+	"github.com/PlayOS-Foundation/playos-cloud/internal/registration"
 	"github.com/PlayOS-Foundation/playos-cloud/internal/tenancy"
 	"github.com/PlayOS-Foundation/playos-cloud/internal/tickets"
 )
@@ -23,6 +27,19 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+func realmFromIssuer(issuer, fallback string) string {
+	u, err := url.Parse(issuer)
+	if err == nil {
+		parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+		for i := 0; i+1 < len(parts); i++ {
+			if parts[i] == "realms" && parts[i+1] != "" {
+				return parts[i+1]
+			}
+		}
+	}
+	return fallback
 }
 
 func main() {
@@ -60,9 +77,39 @@ func main() {
 	cancel()
 
 	addr := envOr("PLAYOS_HTTP_ADDR", ":8080")
+	api := httpapi.NewServer(store, auth.NewValidator(cfg), signer,
+		envOr("PLAYOS_TICKET_ISSUER", "https://playosuniverse.com"))
+	defaultTenant := envOr("PLAYOS_DEFAULT_TENANT", "playos")
+	tenant, ok := tenants[defaultTenant]
+	if !ok {
+		log.Fatalf("accountd: PLAYOS_DEFAULT_TENANT %q is not in PLAYOS_TENANTS", defaultTenant)
+	}
+	realm := realmFromIssuer(tenant.Issuer, defaultTenant)
+	adminURL := os.Getenv("KEYCLOAK_ADMIN_URL")
+	adminClientID := envOr("KEYCLOAK_ADMIN_CLIENT_ID", "playos-accountd")
+	adminSecret := os.Getenv("KEYCLOAK_ADMIN_CLIENT_SECRET")
+	rateLimit := 20
+	if raw := os.Getenv("PLAYOS_REGISTER_RATE_LIMIT"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			log.Fatalf("accountd: invalid PLAYOS_REGISTER_RATE_LIMIT %q", raw)
+		}
+		rateLimit = n
+	}
+	trustForwarded := false
+	if raw := os.Getenv("PLAYOS_TRUST_FORWARDED"); raw != "" {
+		trustForwarded = raw == "1" || strings.EqualFold(raw, "true")
+	}
+	if adminURL != "" && adminSecret != "" {
+		reg := registration.NewService(adminURL, adminClientID, adminSecret, realm)
+		api.SetRegistrar(reg, rateLimit, trustForwarded)
+		log.Printf("accountd: account creation enabled for tenant %s (realm %s)", defaultTenant, realm)
+	} else {
+		log.Printf("accountd: account creation disabled (KEYCLOAK_ADMIN_URL/KEYCLOAK_ADMIN_CLIENT_SECRET unset)")
+	}
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           httpapi.NewServer(store, auth.NewValidator(cfg), signer, envOr("PLAYOS_TICKET_ISSUER", "https://playosuniverse.com")),
+		Handler:           api,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

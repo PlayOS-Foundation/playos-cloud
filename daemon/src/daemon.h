@@ -98,6 +98,7 @@ struct jwks_cache {
 enum work_type {
     WORK_LINK_START = 1,
     WORK_LINK_PASSWORD,
+    WORK_REGISTER,
     WORK_POLL_DEVICE,
     WORK_REFRESH,
     WORK_TICKET,
@@ -115,6 +116,8 @@ struct work_item {
     char   game_id[65];
     char   service[65];
     char   email[256];
+    char   username[65];
+    char   display_name[65];
     char   password[256];
     char   refresh_token[P25_MAX_TOKEN];
     char   account_id[65];
