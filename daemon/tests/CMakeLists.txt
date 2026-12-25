@@ -1,5 +1,8 @@
-add_executable(test_account_seal test_seal.c ../src/seal.c ../vendor/monocypher/monocypher.c)
-target_include_directories(test_account_seal PRIVATE ../src ../vendor ../vendor/monocypher)
+add_executable(test_account_seal test_seal.c ../src/seal.c
+    ${PLAYOS_STORE_DIR}/store.c
+    ../vendor/monocypher/monocypher.c)
+target_include_directories(test_account_seal PRIVATE ../src ../vendor ../vendor/monocypher
+    ${PLAYOS_STORE_INCLUDE_DIR})
 target_compile_options(test_account_seal PRIVATE -Wall -Wextra -Wno-format-truncation)
 add_test(NAME account_seal COMMAND test_account_seal)
 

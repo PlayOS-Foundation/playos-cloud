@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "monocypher.h"
+#include "playos-runtime/store.h"
 
 #define SEAL_MAGIC "PLSA1"
 #define SEAL_MAGIC_LEN 5
@@ -61,21 +62,6 @@ static int random_bytes(uint8_t *buf, size_t n)
     return 0;
 }
 
-static int write_all(int fd, const void *buf, size_t len)
-{
-    const uint8_t *p = buf;
-    while (len > 0) {
-        ssize_t w = write(fd, p, len);
-        if (w < 0) {
-            if (errno == EINTR) continue;
-            return -1;
-        }
-        p += w;
-        len -= (size_t)w;
-    }
-    return 0;
-}
-
 int account_key_load_or_create(const char *path, uint8_t key[32])
 {
     if (mkdir_parent(path, 0700) < 0) return -1;
@@ -106,25 +92,11 @@ int account_key_load_or_create(const char *path, uint8_t key[32])
 
     uint8_t fresh[32];
     if (random_bytes(fresh, sizeof(fresh)) < 0) return -1;
-    char tmp[P25_PATH_MAX + 32];
-    snprintf(tmp, sizeof(tmp), "%s.tmp.%ld", path, (long)getpid());
-    fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-    if (fd < 0) {
+    if (playos_store_write_atomic(path, fresh, sizeof(fresh), 0600,
+                                  NULL, 0) != PLAYOS_STORE_OK) {
         crypto_wipe(fresh, sizeof(fresh));
         return -1;
     }
-    if (write_all(fd, fresh, sizeof(fresh)) < 0 || fsync(fd) < 0) {
-        close(fd);
-        unlink(tmp);
-        crypto_wipe(fresh, sizeof(fresh));
-        return -1;
-    }
-    if (close(fd) < 0 || rename(tmp, path) < 0) {
-        unlink(tmp);
-        crypto_wipe(fresh, sizeof(fresh));
-        return -1;
-    }
-    chmod(path, 0600);
     memcpy(key, fresh, sizeof(fresh));
     crypto_wipe(fresh, sizeof(fresh));
     return 0;
@@ -156,28 +128,10 @@ int account_seal_write(const char *path, const uint8_t key[32],
     crypto_aead_lock(ct, tag, key, nonce, NULL, 0,
                      (const uint8_t *)plain, plain_len);
 
-    char tmp[P25_PATH_MAX + 32];
-    snprintf(tmp, sizeof(tmp), "%s.tmp.%ld", path, (long)getpid());
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-    if (fd < 0) {
-        free(out);
-        return -1;
-    }
-    if (write_all(fd, out, total) < 0 || fsync(fd) < 0) {
-        close(fd);
-        unlink(tmp);
-        free(out);
-        return -1;
-    }
-    if (close(fd) < 0 || rename(tmp, path) < 0) {
-        unlink(tmp);
-        free(out);
-        return -1;
-    }
-    chmod(path, 0600);
+    int rc = playos_store_write_atomic(path, out, total, 0600, NULL, 0);
     crypto_wipe(out, total);
     free(out);
-    return 0;
+    return rc == PLAYOS_STORE_OK ? 0 : -1;
 }
 
 int account_seal_read(const char *path, const uint8_t key[32],
