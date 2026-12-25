@@ -1,0 +1,27 @@
+#cloud-config
+# PlayOSUniverse identity stack — Hetzner Cloud server bootstrap (Sprint 103).
+# Paste into the server's "Cloud config" at creation (Ubuntu 24.04).
+# Replace nothing secret here: all secrets live in /opt/playos-cloud/identity/.env
+# on the server (see docs/identity-vps-deploy.md).
+
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - git
+  - jq
+  - gettext-base
+  - ufw
+  - fail2ban
+  - unattended-upgrades
+
+runcmd:
+  - [ sh, -c, "if [ ! -f /swapfile ]; then fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab; fi" ]
+  - [ sh, -c, "ufw default deny incoming && ufw default allow outgoing && ufw allow OpenSSH && ufw allow 80/tcp && ufw allow 443/tcp && ufw allow 443/udp && ufw --force enable" ]
+  - [ sh, -c, "systemctl enable --now fail2ban unattended-upgrades || true" ]
+  - [ sh, -c, "curl -fsSL https://get.docker.com | sh" ]
+  - [ sh, -c, "systemctl enable --now docker" ]
+  - [ sh, -c, "mkdir -p /opt && ( [ -d /opt/playos-cloud/.git ] || git clone https://github.com/PlayOS-Foundation/playos-cloud.git /opt/playos-cloud )" ]
+  - [ sh, -c, "( [ -d /opt/playos-foundation/.git ] || git clone https://github.com/PlayOS-Foundation/playos-foundation.git /opt/playos-foundation )" ]
+  - [ sh, -c, "install -d -m 0755 /var/backups/playos-identity" ]

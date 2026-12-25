@@ -263,6 +263,10 @@ The public identity origin is a single HTTPS hostname, `https://auth.playos.dev/
 (Keycloak + `accountd` + `web` BFF + static site). GitHub Pages stays at
 `https://playos.dev/` and links Sign Up/Sign In/Activate to the public origin.
 
+For the primary single-VPS deployment (Hetzner Cloud, cloud-init, DNS, backups, admin
+hardening), follow `docs/identity-vps-deploy.md`. The sections below document the
+configuration semantics, the home-router/LAN rehearsal that preceded it, and rollback.
+
 ### 1. Back up and preflight
 
 ```sh

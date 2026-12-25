@@ -54,7 +54,9 @@ PostgreSQL, object storage (MinIO/S3-compatible), Redis, an auth server
   `docs/identity-selfhost.md`. Sprint 103 public deployment (`auth.playos.dev`):
   `identity/proxy/Caddyfile` (single host, `/admin` + `/realms/master` blocked),
   `scripts/{public-preflight,update-public-origin,public-smoke,test-public-config}.sh`,
-  and the `KEYCLOAK_ADMIN_BASE`/`KEYCLOAK_ADMIN_HOST` contract-test seam. Sprint 25 adds the Go account service
+  and the `KEYCLOAK_ADMIN_BASE`/`KEYCLOAK_ADMIN_HOST` contract-test seam. The primary
+  public deployment path is a single Hetzner Cloud VPS: `identity/deploy/hetzner-cloud-init.yaml`,
+  `scripts/backup-postgres.sh`, and `docs/identity-vps-deploy.md`. Sprint 25 adds the Go account service
   (`cmd/accountd`, `internal/`, `api/openapi.yaml`), the C99 `daemon/`
   (`playos-account`), the TLS mock (`cmd/mock`) and daemon/account tests under
   `tests/`; see `docs/account-selfhost.md`. Never commit `.env`, rendered

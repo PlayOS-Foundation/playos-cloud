@@ -1,0 +1,329 @@
+# Deploying the public identity stack on a Hetzner VPS (Sprint 103)
+
+This is the primary path for `https://auth.playos.dev/`: a single Ubuntu 24.04 VPS at
+Hetzner Cloud runs the full identity Compose stack (`postgres`, `keycloak`, `accountd`,
+`web`, `caddy`) with a public IPv4 and ports 80/443 reachable. It replaces the
+home-router/double-NAT plan; the home LAN Docker stack is no longer required.
+
+For LAN-only testing, Caddy behavior, the realm contract, and rollback details see
+`identity-selfhost.md`. This guide covers the concrete VPS runbook.
+
+## 0. What you need
+
+- A Hetzner Cloud account with billing enabled (CX22: 2 vCPU / 4 GB RAM / 40 GB disk,
+  about €4–6/month; a public IPv4 is included).
+- An SSH key registered in Hetzner Cloud.
+- DNS control for `playos.dev` (GoDaddy). The `playos.dev` apex/Pages records stay
+  unchanged; only `auth.playos.dev` points at the VPS.
+- The `playos-cloud` and `playos-foundation` repositories reachable from the VPS over
+  HTTPS (they are public). If they are ever private, use a deploy key or clone over SSH
+  instead of the clone URLs in the cloud-init file.
+
+## 1. Create the server
+
+1. In Hetzner Cloud create a server:
+   - **Image:** Ubuntu 24.04
+   - **Type:** CX22 (2 vCPU, 4 GB)
+   - **Location:** closest to your users (e.g. Nuremberg/Falkenstein/Helsinki)
+   - **SSH key:** your public key
+   - **Public IPv4:** enabled (IPv6 optional)
+   - **Firewall:** allow inbound TCP 22, 80, 443 (and UDP 443 if you want HTTP/3); deny
+     the rest. Do not expose 5432 or 8080.
+   - **Backups:** enable Hetzner automatic backups if the budget allows.
+   - **Cloud config:** paste the contents of
+     `playos-cloud/identity/deploy/hetzner-cloud-init.yaml`.
+2. The cloud-init installs `ca-certificates`, `curl`, `git`, `jq`, `gettext-base`, `ufw`,
+   `fail2ban`, `unattended-upgrades`, Docker, adds a 2 GB swapfile (headroom for image
+   builds on 4 GB), opens UFW for 22/80/443, creates `/var/backups/playos-identity`, and
+   clones:
+   - `https://github.com/PlayOS-Foundation/playos-cloud.git` → `/opt/playos-cloud`
+   - `https://github.com/PlayOS-Foundation/playos-foundation.git` → `/opt/playos-foundation`
+3. Wait for cloud-init to finish, then confirm:
+
+```sh
+ssh root@<VPS_IP>
+cloud-init status --wait
+docker --version
+ufw status
+ls /opt/playos-cloud/identity /opt/playos-foundation/site
+```
+
+If the clones did not run (e.g. repository visibility), clone them manually into `/opt`
+with the same paths.
+
+## 2. Point DNS at the VPS
+
+In GoDaddy (or your DNS provider) set:
+
+```text
+auth.playos.dev  A  <VPS_IPv4>   TTL 300 (or lowest allowed)
+```
+
+Leave the `playos.dev` apex and `www` records that serve GitHub Pages untouched. Do not
+create an AAAA record unless you also want IPv6; Caddy handles both if DNS points there.
+
+Confirm resolution from outside the VPS (a phone hotspot or your Windows machine):
+
+```sh
+nslookup auth.playos.dev 1.1.1.1
+curl -s https://api.ipify.org    # compare with the VPS public IPv4
+```
+
+Wait for propagation before starting Caddy; Let's Encrypt HTTP-01 validation needs
+`auth.playos.dev` to resolve to the VPS and port 80 to be reachable.
+
+## 3. Configure `.env` on the VPS
+
+```sh
+cd /opt/playos-cloud
+git pull --ff-only
+cd /opt/playos-foundation && git pull --ff-only && cd /opt/playos-cloud/identity
+
+cp .env.example .env
+chmod 600 .env
+```
+
+Edit `identity/.env` (never commit it). Required public values:
+
+```sh
+PROXY_DOMAIN=auth.playos.dev
+PLAYOS_WEB_ORIGIN=https://auth.playos.dev
+KC_HOSTNAME=https://auth.playos.dev
+CADDYFILE=./proxy/Caddyfile
+ACME_EMAIL=<real ACME mailbox>
+PLAYOS_TICKET_ISSUER=https://auth.playos.dev
+PLAYOS_TENANTS="playos=https://auth.playos.dev/realms/playos|http://keycloak:8080/realms/playos/protocol/openid-connect/certs"
+PLAYOS_TICKET_ACTIVE_KID=k1
+PLAYOS_ALLOWED_CLIENTS=playos-device
+PLAYOS_REGISTER_RATE_LIMIT=20
+KEYCLOAK_BIND=127.0.0.1
+KEYCLOAK_PORT=8080
+PROXY_BIND=0.0.0.0
+PROXY_HTTP_PORT=80
+PROXY_HTTPS_PORT=443
+PLAYOS_FOUNDATION_SITE_DIR=/opt/playos-foundation/site
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
+```
+
+Generate the secrets (print them only into your editor; do not paste them into chat or
+logs):
+
+```sh
+openssl rand -hex 24   # KC_DB_PASSWORD
+openssl rand -hex 24   # ACCOUNT_DB_PASSWORD
+openssl rand -hex 24   # ACCOUNTD_CLIENT_SECRET
+openssl rand -hex 32   # PLAYOS_WEB_SESSION_KEY (must stay stable across restarts)
+openssl rand 32 | base64 | tr '+/' '-_' | tr -d '='   # seed for PLAYOS_TICKET_KEYS
+```
+
+Set:
+
+```sh
+KC_DB_PASSWORD=<random>
+ACCOUNT_DB_PASSWORD=<random>
+ACCOUNTD_CLIENT_SECRET=<random>
+PLAYOS_WEB_SESSION_KEY=<random hex>
+PLAYOS_TICKET_KEYS='{"k1":"<base64url 32-byte seed>"}'
+KC_BOOTSTRAP_ADMIN_USERNAME=admin
+KC_BOOTSTRAP_ADMIN_PASSWORD=<strong temporary password>
+```
+
+`PLAYOS_TICKET_KEYS` maps kid → base64url 32-byte Ed25519 seed; keep `ACTIVE_KID` in the
+map. Back up `.env` separately (e.g. Hetzner snapshot or an encrypted copy); losing
+`PLAYOS_WEB_SESSION_KEY` or the ticket keys invalidates existing web sessions and device
+tickets.
+
+Optional social login: set both `*_CLIENT_ID` and `*_CLIENT_SECRET` for a provider to
+enable it; leave both empty to keep it disabled. Configure the provider callback URL as:
+
+```text
+https://auth.playos.dev/realms/playos/broker/google/endpoint
+https://auth.playos.dev/realms/playos/broker/github/endpoint
+```
+
+## 4. Preflight and Caddy validation
+
+```sh
+cd /opt/playos-cloud/identity
+./scripts/public-preflight.sh
+
+docker compose --env-file versions.lock --env-file .env run --rm --no-deps caddy \
+  caddy validate --config /etc/caddy/Caddyfile
+```
+
+Preflight fails on placeholders, wrong hostname/origin, non-loopback Keycloak bind, or
+ports already in use. On a fresh VPS ports 80/443 are free. It also reports DNS/WAN
+reachability from the VPS itself; a warning before DNS propagation is expected.
+
+## 5. Fresh deployment (no users to migrate)
+
+On a fresh database, import the realm and start the stack:
+
+```sh
+./scripts/apply-realm.sh
+docker compose --env-file versions.lock --env-file .env up -d --build
+docker compose --env-file versions.lock --env-file .env ps
+```
+
+`apply-realm.sh` renders `realm/playos-realm.json` from `.env`, starts PostgreSQL,
+imports the `playos` realm, starts Keycloak, and injects social IdP secrets if configured.
+It refuses to replace an existing realm unless `FORCE_REALM_IMPORT=1` (destructive).
+`apply-realm.sh` does not start `accountd`, `web`, or `caddy`; the `up -d --build` step
+does.
+
+Wait for health, then check drift and secret hygiene:
+
+```sh
+./scripts/check-drift.sh
+./scripts/check-secrets.sh
+```
+
+### Migrating from the home/LAN stack
+
+If you want to keep users/tickets created on the home Docker stack, back up there first
+(`./scripts/backup-postgres.sh` with `PLAYOS_BACKUP_DIR` set), copy the dumps to the
+VPS, restore them into the VPS PostgreSQL, and start the stack without
+`apply-realm.sh`. Then update the live realm in place without deleting users:
+
+```sh
+CONFIRM_PUBLIC_UPDATE=1 ./scripts/update-public-origin.sh
+```
+
+Never run `FORCE_REALM_IMPORT=1` on a database with real users. See
+`identity-selfhost.md` § Public deployment for the detailed migration/backup steps.
+
+## 6. Verify from outside the VPS
+
+From your Windows machine or phone (not the VPS):
+
+```sh
+./scripts/public-smoke.sh https://auth.playos.dev
+```
+
+The script checks the public issuer/endpoints, HTTP→HTTPS redirect, TLS certificate,
+`/admin` and `/realms/master` 404 denial, and `/auth/session`.
+
+Then test in a browser:
+
+1. `https://playos.dev/` → **Sign Up** redirects to Keycloak (`prompt=create`), create an
+   account, callback lands on `https://auth.playos.dev/auth/...` with a session.
+2. Sign in and sign out.
+3. `https://auth.playos.dev/activate` (device linking) opens Keycloak device verification.
+
+Host-side contract tests (public discovery/browser flows plus loopback Admin API):
+
+```sh
+KEYCLOAK_BASE=https://auth.playos.dev \
+KEYCLOAK_ADMIN_BASE=http://127.0.0.1:8080 \
+KEYCLOAK_ADMIN_HOST=auth.playos.dev \
+SKIP_BROKER_TEST=1 \
+  ./scripts/run-tests.sh
+```
+
+Bump `KEYCLOAK_ADMIN_HOST`/URLs if you changed the public hostname.
+
+## 7. Harden the admin before exposure
+
+The public Caddyfile blocks `/admin/*` and `/realms/master/*`, so admin operations run
+over loopback on the VPS with the public `Host` header.
+
+1. Create a dedicated master-realm admin and set `KC_ADMIN_USERNAME`/`KC_ADMIN_PASSWORD`
+   in `.env` (the scripts prefer `KC_ADMIN_*` over `KC_BOOTSTRAP_ADMIN_*`).
+2. Disable or remove the temporary bootstrap admin in the master realm. Changing
+   `KC_BOOTSTRAP_ADMIN_*` later does not rotate an existing admin.
+
+Use `kcadm.sh` inside the container (against `http://localhost:8080`) or the loopback
+Admin REST API with `Host: auth.playos.dev` and `X-Forwarded-Proto: https`. The public
+Smoke check confirms `/admin` is not reachable through `auth.playos.dev`.
+
+## 8. Backups and restore
+
+Back up both databases (Keycloak realm/users + `playos_account`) with the included
+script:
+
+```sh
+/opt/playos-cloud/identity/scripts/backup-postgres.sh
+```
+
+It writes mode-600 SQL dumps to `PLAYOS_BACKUP_DIR` (default
+`/var/backups/playos-identity`) and prunes to the newest `PLAYOS_BACKUP_KEEP` (default
+14) per database. Schedule it:
+
+```cron
+0 3 * * * /opt/playos-cloud/identity/scripts/backup-postgres.sh >> /var/log/playos-identity-backup.log 2>&1
+```
+
+Enable Hetzner automatic snapshots/backups as a second layer. Copy dumps off the VPS if
+you want protection against losing the server itself.
+
+Restore Keycloak data:
+
+```sh
+cd /opt/playos-cloud/identity
+docker compose --env-file versions.lock --env-file .env stop keycloak
+docker compose --env-file versions.lock --env-file .env exec -T postgres \
+  psql -U keycloak -d postgres -c 'DROP DATABASE keycloak' -c 'CREATE DATABASE keycloak OWNER keycloak'
+docker compose --env-file versions.lock --env-file .env exec -T postgres \
+  psql -U keycloak -d keycloak < /var/backups/playos-identity/keycloak-<timestamp>.sql
+docker compose --env-file versions.lock --env-file .env start keycloak
+```
+
+Restore account data:
+
+```sh
+docker compose --env-file versions.lock --env-file .env stop accountd
+docker compose --env-file versions.lock --env-file .env exec -T postgres \
+  psql -U keycloak -d postgres -c 'DROP DATABASE playos_account' -c 'CREATE DATABASE playos_account OWNER playos_account'
+docker compose --env-file versions.lock --env-file .env exec -T postgres \
+  psql -U keycloak -d playos_account < /var/backups/playos-identity/playos_account-<timestamp>.sql
+docker compose --env-file versions.lock --env-file .env start accountd
+```
+
+The `keycloak` PostgreSQL user is the cluster superuser, so it can dump/restore the
+`playos_account` database owned by `playos_account`.
+
+## 9. Wire the ROG Ally
+
+Back up `/data/config/universe-*`, then set:
+
+```sh
+universe-url=https://auth.playos.dev
+universe-activate-url=https://auth.playos.dev/activate
+universe-realm=playos
+universe-tenant=playos
+```
+
+Remove/rename `universe-ca-bundle` and `universe-ca.crt` so the daemon trusts the system
+CA bundle, restart `playos-account` or reboot, then run the device link flow and confirm
+the ticket issuer is `https://auth.playos.dev`.
+
+## 10. Updates and rollback
+
+Update the stack:
+
+```sh
+cd /opt/playos-cloud && git pull --ff-only
+cd identity
+./scripts/backup-postgres.sh
+docker compose --env-file versions.lock --env-file .env pull
+docker compose --env-file versions.lock --env-file .env up -d --build
+./scripts/check-drift.sh
+```
+
+Roll back a bad identity release by checking out the previous `playos-cloud` commit (or
+restoring the `versions.lock` pins), restoring the matching database dump, then
+`docker compose ... up -d --build`. DNS rollback is changing the `auth.playos.dev` A
+record; the GitHub Pages site continues to serve `playos.dev`.
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| Caddy certificate fails / ACME errors | `docker compose logs caddy`; confirm `auth.playos.dev` A record equals the VPS IPv4, Hetzner firewall allows 80/443, and no other process owns :80/:443 |
+| `public-preflight.sh` DNS warning | Wait for DNS propagation; the A record must resolve to the VPS before ACME |
+| Sign Up loops or callback fails | Confirm `PLAYOS_WEB_ORIGIN` and `KC_HOSTNAME` are `https://auth.playos.dev`, then re-run `CONFIRM_PUBLIC_UPDATE=1 ./scripts/update-public-origin.sh` |
+| `accountd`/JWKS errors | `PLAYOS_TENANTS` must advertise the public issuer with the internal JWKS URL (`http://keycloak:8080/...`) |
+| Keycloak admin unreachable | Admin is loopback-only: use `docker compose exec keycloak` or curl `http://127.0.0.1:8080` with `Host: auth.playos.dev` |
