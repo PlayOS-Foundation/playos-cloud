@@ -163,7 +163,15 @@ if command -v ufw >/dev/null 2>&1; then
     if grep -q '^Status: active' <<<"$ufw_out"; then
         ok "ufw active"
         for rule in '22' '80/tcp' '443/tcp' '443/udp'; do
-            grep -q "$rule" <<<"$ufw_out" && ok "ufw allows $rule" || bad "ufw missing rule for $rule"
+            if [ "$rule" = "22" ]; then
+                if grep -Eq 'OpenSSH|(^|[[:space:]])22(/tcp)?([[:space:]]|$)' <<<"$ufw_out"; then
+                    ok "ufw allows 22"
+                else
+                    bad "ufw missing rule for 22"
+                fi
+            else
+                grep -qF "$rule" <<<"$ufw_out" && ok "ufw allows $rule" || bad "ufw missing rule for $rule"
+            fi
         done
     else
         bad "ufw is not active"
