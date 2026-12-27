@@ -212,3 +212,13 @@ mismatch, rate limiting and migration discovery; the DB migration test runs when
 - Never store emails or passwords in service tables; store `account_id` only.
 - Game scores/unlocks are untrusted client reports; enforce bounds/rate limits and keep
   them out of entitlement decisions.
+
+## Marketplace (`store.playos.dev`, Sprint 118)
+
+The hosted marketplace (`marketplaced`) shares this `playos-identity` stack and Postgres
+cluster: database `playos_marketplace` (created by `init-cloud-db.sh marketplace`),
+package storage on the dedicated `/srv/marketplace` Hetzner volume and store-key seed at
+`identity/marketplace/store-key.sec` (included in `backup-postgres.sh`'s restic
+snapshot). `backup-postgres.sh` discovers `playos_%` DBs and `restore-drill.sh` restores
+`playos_marketplace` with the rest. See `playos-marketplace/docs/vps-deploy.md` for the
+volume/DNS/key/publish/rollback runbook and `docs/identity-vps-deploy.md` §8b.

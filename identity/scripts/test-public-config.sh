@@ -56,6 +56,13 @@ if grep -q '^(playos_security_headers)' "$caddy" && grep -q 'import playos_secur
 else
     bad "Caddyfile missing the playos_security_headers snippet/import"
 fi
+if grep -qF '{$MARKETPLACE_DOMAIN:store.playos.dev}' "$caddy" \
+    && [ "$(grep -c 'import playos_security_headers' "$caddy")" -ge 2 ] \
+    && grep -q 'reverse_proxy marketplaced:8080' "$caddy"; then
+    ok "Caddyfile serves the store site block with the security headers snippet"
+else
+    bad "Caddyfile missing the store.playos.dev site block/headers import/marketplaced route"
+fi
 for needle in     'Strict-Transport-Security'     'X-Content-Type-Options'     'X-Frame-Options'     'Referrer-Policy'     'Permissions-Policy'     '-Server'; do
     if grep -qF -- "$needle" "$caddy"; then
         ok "Caddyfile security headers include $needle"
@@ -83,6 +90,12 @@ for expected in \
     'PLAYOS_TICKET_ISSUER=https://auth.playos.dev' \
     'PLAYOS_LEADERBOARDS_DB_PASSWORD=change-me-strong-leaderboards-db-password' \
     'PLAYOS_ACHIEVEMENTS_DB_PASSWORD=change-me-strong-achievements-db-password' \
+    'MARKETPLACE_DOMAIN=store.playos.dev' \
+    'PLAYOS_MARKETPLACE_DB_PASSWORD=change-me-strong-marketplace-db-password' \
+    'PLAYOS_MARKETPLACE_PUBLIC_BASE_URL=https://store.playos.dev' \
+    'PLAYOS_MARKETPLACE_STORE_ID=official' \
+    'PLAYOS_MARKETPLACE_STORE_KEY_PATH=./marketplace/store-key.sec' \
+    'PLAYOS_MARKETPLACE_ARCHITECTURES=x86_64' \
     'KC_AUTOMATION_CLIENT_ID=playos-automation' \
     'SMTP_HOST=' \
     'PLAYOS_BACKUP_OFFSITE_REPOSITORY='; do

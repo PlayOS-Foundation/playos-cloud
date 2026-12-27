@@ -292,7 +292,7 @@ Enable Hetzner automatic snapshots/backups as a second layer. Copy dumps off the
 you want protection against losing the server itself.
 
 Sprint 120 adds an encrypted restic snapshot on every backup run: the current SQL dumps,
-`identity/.env` and (after S118) `identity/marketplace/store-key.sec` are snapshotted to
+`identity/.env` and `identity/marketplace/store-key.sec` are snapshotted to
 `PLAYOS_BACKUP_OFFSITE_REPOSITORY` when set, otherwise to a local encrypted restic repo
 under `/var/backups/playos-identity/restic-repo`. The restic password file defaults to
 `/root/.playos-backup-password` (mode 600; generate once with `openssl rand -hex 32`, keep
@@ -344,6 +344,28 @@ and password reset are configured through the `SMTP_*` environment contract; kee
 `verifyEmail`/`resetPasswordAllowed` off until real email delivery works. The complete
 operator runbook (MFA, SMTP, offsite restic, audit) is in
 [`docs/security-hardening.md`](security-hardening.md).
+
+## 8b. Hosted marketplace (`store.playos.dev`, Sprint 118)
+
+`marketplaced` runs in the same `playos-identity` Compose stack on the hardened S120
+patterns (non-root 65532, cap_drop ALL, read-only+tmpfs, 512m/0.5CPU limits, log
+rotation, healthcheck), with `playos_marketplace` in Postgres, package bytes on a
+dedicated 100 GB Hetzner volume mounted at `/srv/marketplace` (owned `65532:65532`,
+`nofail` + mountpoint guard), and the store signing seed at
+`identity/marketplace/store-key.sec` (owned `65532:65532`, mode 600, dir 700, included
+in the restic snapshot). Caddy adds the `{$MARKETPLACE_DOMAIN:store.playos.dev}` site
+block importing `(playos_security_headers)` and routing `/api/v1/marketplace/*`,
+`/packages/*`, `/healthz` to `marketplaced:8080`; the auth site is unchanged.
+`playos-publisher`/`PUBLISHER_CLIENT_SECRET` are already present from Sprint 120 (do
+not recreate or run `apply-realm.sh` on the live realm). Required new env:
+`PLAYOS_MARKETPLACE_DB_PASSWORD` (append to `.env`, then
+`./scripts/init-cloud-db.sh marketplace`); `/opt/playos-marketplace` is cloned on the
+VPS and by `hetzner-cloud-init.yaml`. Full step-by-step commands (volume/DNS/key
+install/publish smoke/backups/rollback) are in
+[`playos-marketplace/docs/vps-deploy.md`](https://github.com/PlayOS-Foundation/playos-marketplace/blob/main/docs/vps-deploy.md);
+external smoke: `./scripts/marketplace-smoke.sh https://store.playos.dev` and
+`./scripts/public-smoke.sh https://auth.playos.dev`; full `./scripts/security-audit.sh`
+checks the store routes/headers/TLS, volume mount/owner/usage and store-key backup.
 
 ## 9. Wire the ROG Ally
 

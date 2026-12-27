@@ -68,7 +68,14 @@ PostgreSQL, object storage (MinIO/S3-compatible), Redis, an auth server
   `api/achievements.yaml`, `Dockerfile.achievementd`, Compose/Caddy routes). Sprint 25 adds the Go account service
   (`cmd/accountd`, `internal/`, `api/openapi.yaml`), the C99 `daemon/`
   (`playos-account`), the TLS mock (`cmd/mock`) and daemon/account tests under
-  `tests/`; see `docs/account-selfhost.md`. Sprint 120 hardens the public VPS/identity stack: exact patched image pins
+  `tests/`; see `docs/account-selfhost.md`. Sprint 118 adds the hosted marketplace: `marketplaced` service in `identity/docker-compose.yml`
+(S120 hardened patterns, non-root 65532), `postgres` `PLAYOS_MARKETPLACE_DB_PASSWORD`
+passthrough, `PLAYOS_MARKETPLACE_*`/`MARKETPLACE_DOMAIN` env in `.env.example`,
+`store.playos.dev` Caddy site block importing `playos_security_headers`,
+`identity/scripts/marketplace-smoke.sh`, updated `security-audit.sh` store/mount/keys
+checks/tests/CI env, cloud-init `playos-marketplace` clone, and docs. `/srv/marketplace`
+volume is owned 65532; store key `identity/marketplace/store-key.sec` owned 65532 mode 600.
+Sprint 120 hardens the public VPS/identity stack: exact patched image pins
 (`quay.io/keycloak/keycloak:26.8.4`, `caddy:2.11.9-alpine`, `postgres:16.16-alpine3.24`),
 non-root Go/marketplaced images, Compose hardening (`no-new-privileges`, `cap_drop`,
 read-only rootfs/tmpfs, limits, `x-logging`), the shared Caddy

@@ -54,4 +54,5 @@ runcmd:
   - [ sh, -c, "systemctl enable --now docker" ]
   - [ sh, -c, "mkdir -p /opt && ( [ -d /opt/playos-cloud/.git ] || git clone https://github.com/PlayOS-Foundation/playos-cloud.git /opt/playos-cloud )" ]
   - [ sh, -c, "( [ -d /opt/playos-foundation/.git ] || git clone https://github.com/PlayOS-Foundation/playos-foundation.git /opt/playos-foundation )" ]
+  - [ sh, -c, "( [ -d /opt/playos-marketplace/.git ] || git clone https://github.com/PlayOS-Foundation/playos-marketplace.git /opt/playos-marketplace )" ]
   - [ sh, -c, "install -d -m 0755 /var/backups/playos-identity" ]

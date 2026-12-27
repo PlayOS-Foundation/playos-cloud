@@ -18,8 +18,8 @@ if ! command -v jq >/dev/null || ! command -v envsubst >/dev/null; then
     echo "error: jq and envsubst are required" >&2
     exit 2
 fi
-if ! getent hosts auth.lvh.me >/dev/null 2>&1; then
-    echo "error: auth.lvh.me must resolve to 127.0.0.1 (lvh.me DNS)" >&2
+if ! getent hosts auth.lvh.me >/dev/null 2>&1 || ! getent hosts store.lvh.me >/dev/null 2>&1; then
+    echo "error: auth.lvh.me and store.lvh.me must resolve to 127.0.0.1 (lvh.me DNS)" >&2
     exit 2
 fi
 
@@ -56,17 +56,19 @@ if [ -f "$IDENTITY_DIR/realm/rendered/playos-realm.json" ]; then
 fi
 
 # ── disposable compose file (absolute paths, unique project/network) ─────
-python3 - "$IDENTITY_DIR/docker-compose.yml" "$TMP/compose.yml" "$REPO_DIR" "$IDENTITY_DIR" <<'PY'
+python3 - "$IDENTITY_DIR/docker-compose.yml" "$TMP/compose.yml" "$REPO_DIR" "$IDENTITY_DIR" "$TMP" <<'PY'
 import sys
 from pathlib import Path
-src, dst, repo, identity = sys.argv[1:5]
+src, dst, repo, identity, tmp = sys.argv[1:6]
 t = Path(src).read_text()
 t = t.replace("name: playos-identity", "name: playos-public-test")
+t = t.replace("context: ../../playos-marketplace", f"context: {Path(repo).parent / 'playos-marketplace'}")
 t = t.replace("context: ..", f"context: {repo}")
 t = t.replace("./postgres/init", f"{identity}/postgres/init")
 t = t.replace("./realm/rendered", f"{identity}/realm/rendered")
 t = t.replace("./realm/export", f"{identity}/realm/export")
 t = t.replace("./keycloak/themes/playos", f"{identity}/keycloak/themes/playos")
+t = t.replace("      - /srv/marketplace:/srv/marketplace", f"      - {tmp}/marketplace-data:/srv/marketplace")
 Path(dst).write_text(t)
 PY
 
@@ -102,6 +104,10 @@ PLAYOS_TICKET_ISSUER=$ORIGIN
 PLAYOS_TICKET_KEYS='{"k1":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
 PLAYOS_TICKET_ACTIVE_KID=k1
 PLAYOS_WEB_SESSION_KEY=$web_session_key
+PLAYOS_MARKETPLACE_DB_PASSWORD=local-public-marketplace-password
+PLAYOS_MARKETPLACE_STORE_KEY_PATH=$TMP/store-key.sec
+PLAYOS_MARKETPLACE_PUBLIC_BASE_URL=https://store.lvh.me:$HTTPS_PORT
+MARKETPLACE_DOMAIN=store.lvh.me
 PLAYOS_TENANT=playos
 REALM_NAME=playos
 REALM_DISPLAY_NAME=PlayOSUniverse
@@ -112,6 +118,11 @@ GITHUB_CLIENT_ID=
 GITHUB_CLIENT_SECRET=
 EOF
 
+mkdir -p "$TMP/marketplace-data"
+chmod 0777 "$TMP/marketplace-data"
+umask 077
+openssl rand -hex 32 > "$TMP/store-key.sec"
+chmod 0644 "$TMP/store-key.sec"
 export PLAYOS_ENV_FILE="$TMP/env"
 export PLAYOS_IDENTITY_COMPOSE_FILE="$TMP/compose.yml"
 load_env
@@ -187,6 +198,12 @@ SMOKE_CACERT="$TMP/caddy-root.crt" CHECK_HTTP=0 \
     "$SCRIPT_DIR/public-smoke.sh" "$ORIGIN" >"$TMP/smoke.log" 2>&1 || {
         cat "$TMP/smoke.log" >&2; exit 1; }
 grep -E '^ok |public smoke OK' "$TMP/smoke.log"
+
+echo "== marketplace smoke =="
+SMOKE_CACERT="$TMP/caddy-root.crt" \
+    "$SCRIPT_DIR/marketplace-smoke.sh" "https://store.lvh.me:${HTTPS_PORT}" >"$TMP/marketplace-smoke.log" 2>&1 || {
+        cat "$TMP/marketplace-smoke.log" >&2; exit 1; }
+grep -E '^ok |marketplace smoke OK' "$TMP/marketplace-smoke.log"
 
 echo "== BFF login/session + activate/register page checks =="
 SSL_CERT_FILE="$TMP/caddy-root.crt" ORIGIN="$ORIGIN" \

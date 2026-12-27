@@ -25,8 +25,8 @@ the full mode runs on the VPS). Never print or commit `.env` values, tokens or s
   stays disabled; `admin-cli` direct grants are disabled after automation is proven;
   `playos-device` keeps its password grant because the S25 device password link
   requires it; `playos-accountd` keeps only `view-users` + `manage-users`.
-- **Caddy:** one `(playos_security_headers)` snippet is imported by the auth site (and
-  must be imported by S118's store site): HSTS (aligned with the realm
+- **Caddy:** one `(playos_security_headers)` snippet is imported by the auth site and
+  the S118 `store.playos.dev` site block: HSTS (aligned with the realm
   `browserSecurityHeaders`), `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: no-referrer`,
   `Permissions-Policy: camera=(), microphone=(), geolocation=()`, and `-Server`.
@@ -38,11 +38,12 @@ the full mode runs on the VPS). Never print or commit `.env` values, tokens or s
   tmpfs, memory/CPU/pids limits, healthchecks where image tools allow, and Compose
   `x-logging` rotation (10 MB × 5). The Go service images (playos-cloud accountd/web/
   leaderboardd/achievementd and playos-marketplace marketplaced) run as uid/gid 65532;
-  `marketplaced` must own `/srv/marketplace` and read the store-key seed when S118 is
-  deployed (`chown 65532:65532`, store key mode 600 owned by 65532).
+  `/srv/marketplace` is owned `65532:65532` (dirs 755) and the store-key seed is owned
+  `65532:65532` mode 600 (dir `marketplace/` 700); `security-audit.sh` checks the
+  separate ext4 mount, ownership and <80% usage (S118).
 - **Backups:** every run of `backup-postgres.sh` keeps the local mode-600 SQL dumps
   (all `playos_*` + `keycloak`, 14 kept per DB) and snapshots the current dumps +
-  `identity/.env` + S118's `identity/marketplace/store-key.sec` into an encrypted
+  `identity/.env` + `identity/marketplace/store-key.sec` into an encrypted
   restic repository (offsite when `PLAYOS_BACKUP_OFFSITE_REPOSITORY` is set, otherwise
   a local encrypted repo under `/var/backups/playos-identity/restic-repo`). Retention:
   7 daily / 4 weekly / 3 monthly. `restore-drill.sh` restores the latest snapshot into

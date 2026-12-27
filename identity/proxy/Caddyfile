@@ -62,3 +62,24 @@
 	}
 	tls {$ACME_EMAIL}
 }
+
+# Hosted marketplace (Sprint 118). Import the shared security headers; keep the
+# public fallback 404 and do not expose any admin routes on this host.
+{$MARKETPLACE_DOMAIN:store.playos.dev} {
+	encode zstd gzip
+	import playos_security_headers
+
+	handle /api/v1/marketplace/* {
+		reverse_proxy marketplaced:8080
+	}
+	handle /packages/* {
+		reverse_proxy marketplaced:8080
+	}
+	handle /healthz {
+		reverse_proxy marketplaced:8080
+	}
+	handle {
+		respond "Not Found" 404
+	}
+	tls {$ACME_EMAIL}
+}

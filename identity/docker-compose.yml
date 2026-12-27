@@ -32,6 +32,7 @@ services:
       ACCOUNT_DB_PASSWORD: ${ACCOUNT_DB_PASSWORD:?set ACCOUNT_DB_PASSWORD in identity/.env}
       PLAYOS_LEADERBOARDS_DB_PASSWORD: ${PLAYOS_LEADERBOARDS_DB_PASSWORD:-}
       PLAYOS_ACHIEVEMENTS_DB_PASSWORD: ${PLAYOS_ACHIEVEMENTS_DB_PASSWORD:-}
+      PLAYOS_MARKETPLACE_DB_PASSWORD: ${PLAYOS_MARKETPLACE_DB_PASSWORD:-}
     volumes:
       - keycloak-db:/var/lib/postgresql/data
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
@@ -257,6 +258,49 @@ services:
       retries: 20
     networks: [identity]
 
+  marketplaced:
+    build:
+      context: ../../playos-marketplace
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    <<: *default-hardening
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 256
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://playos_marketplace:${PLAYOS_MARKETPLACE_DB_PASSWORD:?set PLAYOS_MARKETPLACE_DB_PASSWORD in identity/.env}@postgres:5432/playos_marketplace?sslmode=disable
+      PLAYOS_MARKETPLACE_DATA_DIR: /srv/marketplace
+      PLAYOS_MARKETPLACE_PUBLIC_BASE_URL: ${PLAYOS_MARKETPLACE_PUBLIC_BASE_URL:-https://store.playos.dev}
+      PLAYOS_MARKETPLACE_STORE_ID: ${PLAYOS_MARKETPLACE_STORE_ID:-official}
+      PLAYOS_MARKETPLACE_STORE_NAME: ${PLAYOS_MARKETPLACE_STORE_NAME:-PlayOS Store}
+      PLAYOS_MARKETPLACE_STORE_KEY_FILE: ${PLAYOS_MARKETPLACE_STORE_KEY_FILE:-/run/secrets/store-key.sec}
+      PLAYOS_MARKETPLACE_ALLOWED_PUBKEYS: ${PLAYOS_MARKETPLACE_ALLOWED_PUBKEYS:-ac908bc7d69f3a582c2f62c54b231a9ff2b9814983af3355cffc11473e0cc05d}
+      PLAYOS_MARKETPLACE_ISSUER: ${PLAYOS_MARKETPLACE_ISSUER:-https://auth.playos.dev/realms/playos}
+      PLAYOS_MARKETPLACE_JWKS_URL: ${PLAYOS_MARKETPLACE_JWKS_URL:-http://keycloak:8080/realms/playos/protocol/openid-connect/certs}
+      PLAYOS_MARKETPLACE_CLIENTS: ${PLAYOS_MARKETPLACE_CLIENTS:-playos-web,playos-publisher}
+      PLAYOS_MARKETPLACE_MAX_UPLOAD_BYTES: ${PLAYOS_MARKETPLACE_MAX_UPLOAD_BYTES:-1073741824}
+      PLAYOS_MARKETPLACE_ARCHITECTURES: ${PLAYOS_MARKETPLACE_ARCHITECTURES:-x86_64}
+      PLAYOS_TRUST_FORWARDED: "1"
+      PLAYOS_HTTP_ADDR: ":8080"
+    volumes:
+      - /srv/marketplace:/srv/marketplace
+      - ${PLAYOS_MARKETPLACE_STORE_KEY_PATH:-./marketplace/store-key.sec}:/run/secrets/store-key.sec:ro
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [identity]
+
   caddy:
     image: ${CADDY_IMAGE:-caddy:2.11.9-alpine}
     restart: unless-stopped
@@ -280,9 +324,12 @@ services:
         condition: service_healthy
       achievementd:
         condition: service_healthy
+      marketplaced:
+        condition: service_healthy
     environment:
       PROXY_DOMAIN: ${PROXY_DOMAIN:-playosuniverse.com}
       PLAYOS_WEB_DOMAIN: ${PLAYOS_WEB_DOMAIN:-${PROXY_DOMAIN:-playosuniverse.com}}
+      MARKETPLACE_DOMAIN: ${MARKETPLACE_DOMAIN:-store.playos.dev}
       ACME_EMAIL: ${ACME_EMAIL:-}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:2019/config/ || exit 1"]

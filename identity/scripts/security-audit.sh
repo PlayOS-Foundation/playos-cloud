@@ -53,10 +53,14 @@ if [ "$STATIC_MODE" = "1" ]; then
         ok "no :latest image tags"
     fi
 
-    # Compose hardening: 8 services (7 always-on + keycloak-tools) all inherit the anchor.
+    # Compose hardening: 9 services (8 always-on + keycloak-tools) all inherit the anchor.
     svc_count=$(grep -c '<<: \*default-hardening' "$compose_file" || true)
-    [ "$svc_count" -ge 8 ] && ok "Compose hardening anchor on all services ($svc_count)" \
-        || bad "Compose hardening anchor missing on some services ($svc_count/8)"
+    [ "$svc_count" -ge 9 ] && ok "Compose hardening anchor on all services ($svc_count)" \
+        || bad "Compose hardening anchor missing on some services ($svc_count/9)"
+    grep -q '^  marketplaced:' "$compose_file" && grep -q 'PLAYOS_MARKETPLACE_DB_PASSWORD' "$compose_file" \
+        && grep -q 'MARKETPLACE_DOMAIN' "$compose_file" \
+        && ok "Compose has the marketplace service/DB env/domain wiring" \
+        || bad "Compose missing marketplaced service/DB env/domain wiring"
     for needle in 'no-new-privileges:true' 'cap_drop' 'read_only: true' 'mem_limit' 'pids_limit' 'x-logging:'; do
         grep -qF -- "$needle" "$compose_file" && ok "Compose contains $needle" || bad "Compose missing $needle"
     done
@@ -70,6 +74,12 @@ if [ "$STATIC_MODE" = "1" ]; then
 
     grep -q '^(playos_security_headers)' "$caddy" && grep -q 'import playos_security_headers' "$caddy" \
         && ok "Caddy security headers snippet imported" || bad "Caddy security headers snippet missing/imported"
+    if grep -qF '{$MARKETPLACE_DOMAIN:store.playos.dev}' "$caddy" \
+        && [ "$(grep -c 'import playos_security_headers' "$caddy")" -ge 2 ]; then
+        ok "store site block imports the security headers snippet"
+    else
+        bad "store site block missing or not importing playos_security_headers"
+    fi
     for needle in 'Strict-Transport-Security' 'X-Content-Type-Options' 'X-Frame-Options' 'Referrer-Policy' 'Permissions-Policy' '-Server'; do
         grep -qF -- "$needle" "$caddy" && ok "Caddy header $needle" || bad "Caddy header missing $needle"
     done
@@ -89,6 +99,7 @@ if [ "$STATIC_MODE" = "1" ]; then
     check_file "$IDENTITY_DIR/scripts/apply-hardening.sh" "apply-hardening.sh present"
     check_file "$IDENTITY_DIR/scripts/restore-drill.sh" "restore-drill.sh present"
     check_file "$IDENTITY_DIR/scripts/security-audit.sh" "security-audit.sh present"
+    check_file "$IDENTITY_DIR/scripts/marketplace-smoke.sh" "marketplace-smoke.sh present"
     check_file "$IDENTITY_DIR/scripts/lib.sh" "lib.sh present"
     check_file "$REPO_DIR/docs/security-hardening.md" "security-hardening.md present"
     grep -q 'write_files:' "$IDENTITY_DIR/deploy/hetzner-cloud-init.yaml" \
@@ -347,6 +358,85 @@ else
     bad "curl not found"
 fi
 
+# Hosted marketplace (Sprint 118): public routes, headers, fallback and TLS.
+STORE_DOMAIN="${MARKETPLACE_DOMAIN:-store.playos.dev}"
+STORE_ORIGIN="${MARKETPLACE_ORIGIN:-https://$STORE_DOMAIN}"
+if command -v curl >/dev/null 2>&1; then
+    for path in /healthz /api/v1/marketplace/store /api/v1/marketplace/catalog.json; do
+        code="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$STORE_ORIGIN$path" 2>/dev/null || echo 000)"
+        if [ "$code" = "200" ]; then ok "marketplace $path -> 200"; else bad "marketplace $path -> HTTP $code"; fi
+    done
+    store_meta="$(curl -sS --max-time 15 "$STORE_ORIGIN/api/v1/marketplace/store" 2>/dev/null || true)"
+    if jq -e '.ok == true and .store_id == "official" and (.public_key | type == "string" and length > 0) and (.catalog_url | endswith("/api/v1/marketplace/catalog.json"))' >/dev/null 2>&1 <<<"$store_meta"; then
+        ok "marketplace store metadata (store_id=official, catalog_url present)"
+    else
+        bad "marketplace store metadata missing/invalid"
+    fi
+    store_cat="$(curl -sS --max-time 15 "$STORE_ORIGIN/api/v1/marketplace/catalog.json" 2>/dev/null || true)"
+    if jq -e '.catalog_version == 1 and .store_id == "official" and (.signature | type == "string" and length > 0)' >/dev/null 2>&1 <<<"$store_cat"; then
+        ok "marketplace catalog signed and valid ($(jq -r '.items | length' <<<"$store_cat") item(s))"
+    else
+        bad "marketplace catalog missing/invalid/unsigned"
+    fi
+    mk_hdrs="$(curl -sS --max-time 15 -D - -o /dev/null "$STORE_ORIGIN/healthz" 2>/dev/null || true)"
+    for pair in \
+        'strict-transport-security:Strict-Transport-Security' \
+        'x-content-type-options:X-Content-Type-Options' \
+        'x-frame-options:X-Frame-Options' \
+        'referrer-policy:Referrer-Policy' \
+        'permissions-policy:Permissions-Policy'; do
+        key="${pair%%:*}"; label="${pair##*:}"
+        if grep -qi "^${key}:" <<<"$mk_hdrs"; then ok "marketplace Caddy: $label present"; else bad "marketplace Caddy: $label missing"; fi
+    done
+    if grep -qi '^server:[[:space:]]*caddy' <<<"$mk_hdrs"; then bad "marketplace Caddy: Server header exposed"; else ok "marketplace Caddy: Server header suppressed"; fi
+    code="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$STORE_ORIGIN/admin/" 2>/dev/null || echo 000)"
+    if [ "$code" = "403" ] || [ "$code" = "404" ]; then ok "marketplace /admin/ denied ($code)"; else bad "marketplace /admin/ reachable ($code)"; fi
+    if command -v openssl >/dev/null 2>&1; then
+        if openssl s_client -connect "$STORE_DOMAIN:443" -servername "$STORE_DOMAIN" </dev/null 2>/dev/null \
+            | openssl x509 -noout -checkend 1209600 >/dev/null 2>&1; then
+            ok "marketplace TLS certificate valid for >14 days ($STORE_DOMAIN)"
+        else
+            bad "marketplace TLS certificate missing or expires within 14 days ($STORE_DOMAIN)"
+        fi
+    fi
+else
+    bad "curl not found (marketplace checks skipped)"
+fi
+if findmnt -n -o FSTYPE,SOURCE /srv/marketplace >/dev/null 2>&1; then
+    fs_type="$(findmnt -n -o FSTYPE /srv/marketplace)"
+    fs_src="$(findmnt -n -o SOURCE /srv/marketplace)"
+    if [ "$fs_type" = "ext4" ] && [ "$fs_src" != "/dev/sda1" ] && [ "$fs_src" != "overlay" ]; then
+        ok "marketplace volume: /srv/marketplace is a separate ext4 mount ($fs_src)"
+    else
+        bad "marketplace volume: /srv/marketplace is not the dedicated ext4 volume ($fs_type $fs_src)"
+    fi
+    vol_owner="$(stat -c %u /srv/marketplace 2>/dev/null || echo '?')"
+    [ "$vol_owner" = "65532" ] && ok "marketplace volume: /srv/marketplace owned by 65532" || bad "marketplace volume: /srv/marketplace owner is $vol_owner (want 65532)"
+    pct="$(df --output=pcent /srv/marketplace 2>/dev/null | tail -1 | tr -dc '0-9')"
+    if [ -n "$pct" ] && [ "$pct" -le 80 ]; then
+        ok "marketplace volume: ${pct}% used"
+    elif [ -n "$pct" ] && [ "$pct" -le 90 ]; then
+        warn "marketplace volume: ${pct}% used (plan resize/cleanup)"
+    else
+        bad "marketplace volume: ${pct:-?}% used"
+    fi
+else
+    bad "marketplace volume: /srv/marketplace is not mounted"
+fi
+store_key_path="${PLAYOS_MARKETPLACE_STORE_KEY_PATH:-$IDENTITY_DIR/marketplace/store-key.sec}"
+case "$store_key_path" in /*) : ;; *) store_key_path="$IDENTITY_DIR/$store_key_path" ;; esac
+if [ -f "$store_key_path" ]; then
+    key_owner="$(stat -c %u "$store_key_path" 2>/dev/null || echo '?')"
+    key_mode="$(stat -c %a "$store_key_path" 2>/dev/null || echo '?')"
+    if [ "$key_owner" = "65532" ] && [ "$key_mode" = "600" ]; then
+        ok "marketplace store key: present, owned by 65532 mode 600"
+    else
+        bad "marketplace store key: owner=$key_owner mode=$key_mode (want 65532/600)"
+    fi
+else
+    bad "marketplace store key: missing at $store_key_path"
+fi
+
 # Backups: local dump freshness, restic snapshot + restore drill marker.
 if find "$BACKUP_DIR" -maxdepth 1 -name '*.sql' -mmin -2160 2>/dev/null | grep -q .; then
     ok "backups: local SQL dump newer than 36h"
@@ -371,6 +461,13 @@ if command -v restic >/dev/null 2>&1 && [ -r "$passfile" ]; then
             ok "backups: latest restic snapshot contains identity .env"
         else
             bad "backups: latest restic snapshot missing identity .env"
+        fi
+        if [ -f "$store_key_path" ]; then
+            if RESTIC_REPOSITORY="$restic_repo" RESTIC_PASSWORD_FILE="$passfile" restic ls latest 2>/dev/null | grep -q '/store-key.sec$'; then
+                ok "backups: latest restic snapshot contains the marketplace store key"
+            else
+                bad "backups: latest restic snapshot missing the marketplace store key"
+            fi
         fi
     else
         bad "backups: no restic snapshot for tag playos-identity"
