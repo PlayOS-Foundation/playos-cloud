@@ -39,7 +39,7 @@ del(.id, .notBefore, .keycloakVersion)
       | if (.attributes?["post.logout.redirect.uris"] // "") == "+"
         then .attributes |= del(.["post.logout.redirect.uris"]) else . end
     ) | sort_by(.clientId)) else . end
-| if .clientScopes then .clientScopes |= (map(select(.name != "kc-admin-api")) | sort_by(.name) | map(sort_protocol_mappers)) else . end
+| if .clientScopes then .clientScopes |= (map(select(.name != "kc-admin-api" and .name != "AuthnContextClassRef")) | map(if .attributes then .attributes |= (if .["consent.screen.text"] == "" then del(.["consent.screen.text"]) else . end) else . end) | sort_by(.name) | map(sort_protocol_mappers)) else . end
 | if .identityProviders then .identityProviders |= sort_by(.alias) else . end
 | if .identityProviderMappers then .identityProviderMappers |= sort_by(.name) else . end
 | if .defaultDefaultClientScopes then .defaultDefaultClientScopes |= sort else . end
@@ -53,7 +53,7 @@ del(.id, .notBefore, .keycloakVersion)
 | if .authenticatorConfig then .authenticatorConfig |= sort_by(.alias) else . end
 | if .requiredActions then .requiredActions |= sort_by(.alias) else . end
 | if .components then .components |= with_entries(
-      .value |= (map(
-        .config |= with_entries(.value |= (if type == "array" then sort else . end))
-      ) | sort_by(.name, .providerId, .subType))
+      .value |= (map(select(.providerId != "default-roles" and .providerId != "scope"))
+        | map(.config |= with_entries(.value |= (if type == "array" then sort else . end)))
+        | sort_by(.name, .providerId, .subType))
     ) else . end

@@ -122,6 +122,27 @@ apply_publisher() {
     client_id="$(kc_probe GET "/admin/realms/$REALM_NAME/clients?clientId=playos-publisher" \
         --fail --max-time 15 -H "Authorization: Bearer $token" | jq -r '.[0].id // empty')"
     if [ -z "$client_id" ]; then
+        local rendered repr status
+        rendered="$(mktemp)"
+        "$SCRIPT_DIR/render-realm.sh" "$rendered" >/dev/null
+        repr="$(jq -c --arg secret "$secret" '.clients[] | select(.clientId=="playos-publisher") | . + {secret: $secret}' "$rendered")"
+        rm -f "$rendered"
+        if [ -z "$repr" ] || [ "$repr" = "null" ]; then
+            echo "error: playos-publisher client missing from rendered realm template" >&2
+            return 1
+        fi
+        status="$(kc_probe POST "/admin/realms/$REALM_NAME/clients" -o /dev/null -w '%{http_code}' --max-time 15 \
+            -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+            --data-binary @- <<<"$repr")"
+        if [ "$status" != "201" ] && [ "$status" != "204" ]; then
+            echo "error: failed to create playos-publisher client (HTTP $status)" >&2
+            return 1
+        fi
+        echo "client 'playos-publisher': created from template"
+        client_id="$(kc_probe GET "/admin/realms/$REALM_NAME/clients?clientId=playos-publisher" \
+            --fail --max-time 15 -H "Authorization: Bearer $token" | jq -r '.[0].id // empty')"
+    fi
+    if [ -z "$client_id" ]; then
         echo "error: client 'playos-publisher' not found in realm '$REALM_NAME'" >&2
         return 1
     fi
