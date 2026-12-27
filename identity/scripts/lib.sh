@@ -50,10 +50,28 @@ load_defaults() {
     : "${GOOGLE_CLIENT_SECRET:=}"
     : "${GITHUB_CLIENT_ID:=}"
     : "${GITHUB_CLIENT_SECRET:=}"
+    : "${SMTP_HOST:=}"
+    : "${SMTP_PORT:=587}"
+    : "${SMTP_USER:=}"
+    : "${SMTP_PASSWORD:=}"
+    : "${SMTP_FROM:=}"
+    : "${SMTP_FROM_DISPLAY_NAME:=PlayOS}"
+    : "${SMTP_STARTTLS:=true}"
+    : "${SMTP_SSL:=false}"
+    : "${SMTP_AUTH:=true}"
+    : "${PLAYOS_BACKUP_OFFSITE_REPOSITORY:=}"
+    : "${PLAYOS_BACKUP_OFFSITE_PASSWORD_FILE:=/root/.playos-backup-password}"
+    : "${PLAYOS_BACKUP_OFFSITE_KEEP_DAILY:=7}"
+    : "${PLAYOS_BACKUP_OFFSITE_KEEP_WEEKLY:=4}"
+    : "${PLAYOS_BACKUP_OFFSITE_KEEP_MONTHLY:=3}"
     export REALM_NAME REALM_DISPLAY_NAME PLAYOS_TENANT PLAYOS_WEB_ORIGIN
     export KEYCLOAK_BIND KEYCLOAK_PORT KC_HOSTNAME
     export PROXY_BIND PROXY_HTTP_PORT PROXY_HTTPS_PORT
     export GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET
+    export SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASSWORD SMTP_FROM SMTP_FROM_DISPLAY_NAME
+    export SMTP_STARTTLS SMTP_SSL SMTP_AUTH
+    export PLAYOS_BACKUP_OFFSITE_REPOSITORY PLAYOS_BACKUP_OFFSITE_PASSWORD_FILE
+    export PLAYOS_BACKUP_OFFSITE_KEEP_DAILY PLAYOS_BACKUP_OFFSITE_KEEP_WEEKLY PLAYOS_BACKUP_OFFSITE_KEEP_MONTHLY
 }
 
 # Use .env as the compose env file when it exists (scripts sourced env already).
@@ -83,13 +101,33 @@ kc_probe() {
 }
 
 admin_token() {
+    local i token status
+    local automation_id="${KC_AUTOMATION_CLIENT_ID:-}"
+    local automation_secret="${KC_AUTOMATION_CLIENT_SECRET:-}"
+    if [ "${PLAYOS_ADMIN_TOKEN_NO_AUTOMATION:-0}" != "1" ] && [ -n "$automation_id" ] && [ -n "$automation_secret" ]; then
+        for i in 1 2; do
+            token="$(kc_probe POST '/realms/master/protocol/openid-connect/token' --fail --max-time 15 \
+                -H 'Content-Type: application/x-www-form-urlencoded' \
+                --data-urlencode 'grant_type=client_credentials' \
+                --data-urlencode "client_id=$automation_id" \
+                --data-urlencode "client_secret=$automation_secret" 2>/dev/null | jq -er '.access_token' 2>/dev/null || true)"
+            if [ -n "$token" ]; then
+                status="$(kc_probe GET '/admin/realms/master' -o /dev/null -w '%{http_code}' --max-time 15 \
+                    -H "Authorization: Bearer $token" 2>/dev/null || echo 000)"
+                if [ "$status" = "200" ]; then
+                    printf '%s\n' "$token"
+                    return 0
+                fi
+            fi
+            sleep 1
+        done
+    fi
     local user="${KC_ADMIN_USERNAME:-${KC_BOOTSTRAP_ADMIN_USERNAME:-}}"
     local pass="${KC_ADMIN_PASSWORD:-${KC_BOOTSTRAP_ADMIN_PASSWORD:-}}"
     if [ -z "$user" ] || [ -z "$pass" ]; then
-        echo "error: set KC_BOOTSTRAP_ADMIN_USERNAME/KC_BOOTSTRAP_ADMIN_PASSWORD (or KC_ADMIN_USERNAME/KC_ADMIN_PASSWORD)" >&2
+        echo "error: configure KC_AUTOMATION_CLIENT_ID/KC_AUTOMATION_CLIENT_SECRET or KC_ADMIN_*/KC_BOOTSTRAP_ADMIN_*" >&2
         return 1
     fi
-    local i token
     for i in $(seq 1 30); do
         token="$(kc_probe POST '/realms/master/protocol/openid-connect/token' --fail --max-time 15 \
             -H 'Content-Type: application/x-www-form-urlencoded' \
@@ -103,14 +141,14 @@ admin_token() {
         fi
         sleep 1
     done
-    echo "error: could not obtain Keycloak admin token (bootstrap admin not ready or wrong credentials)" >&2
+    echo "error: could not obtain Keycloak admin token (automation client or bootstrap/admin credentials wrong/not ready)" >&2
     return 1
 }
 
 wait_for_keycloak() {
     local path="/realms/${REALM_NAME}/.well-known/openid-configuration"
     local i
-    for i in $(seq 1 60); do
+    for i in $(seq 1 120); do
         if [ "$(kc_probe GET "$path" -o /dev/null -w '%{http_code}' --max-time 3 || true)" = "200" ]; then
             return 0
         fi
@@ -125,7 +163,7 @@ wait_for_keycloak() {
 wait_for_keycloak_master() {
     local path="/realms/master/.well-known/openid-configuration"
     local i
-    for i in $(seq 1 60); do
+    for i in $(seq 1 120); do
         if [ "$(kc_probe GET "$path" -o /dev/null -w '%{http_code}' --max-time 3 || true)" = "200" ]; then
             return 0
         fi

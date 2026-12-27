@@ -32,6 +32,10 @@ ADMIN_HOST="auth.lvh.me:${HTTPS_PORT}"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/playos-public-local.XXXXXX")"
 cleanup() {
     set +e
+    if [ "${KEEP_TEST_STACK:-0}" = "1" ]; then
+        echo "KEEP_TEST_STACK=1: leaving stack running (TMP=$TMP)" >&2
+        return
+    fi
     if [ -f "$TMP/compose.yml" ]; then
         PLAYOS_ENV_FILE="$TMP/env" PLAYOS_IDENTITY_COMPOSE_FILE="$TMP/compose.yml" \
             compose down -v --remove-orphans >/dev/null 2>&1 || true
@@ -62,6 +66,7 @@ t = t.replace("context: ..", f"context: {repo}")
 t = t.replace("./postgres/init", f"{identity}/postgres/init")
 t = t.replace("./realm/rendered", f"{identity}/realm/rendered")
 t = t.replace("./realm/export", f"{identity}/realm/export")
+t = t.replace("./keycloak/themes/playos", f"{identity}/keycloak/themes/playos")
 Path(dst).write_text(t)
 PY
 
@@ -84,6 +89,8 @@ KC_PROXY_HEADERS=xforwarded
 KC_DB_PASSWORD=local-public-db-password
 KC_BOOTSTRAP_ADMIN_USERNAME=admin
 KC_BOOTSTRAP_ADMIN_PASSWORD=local-public-admin-password
+KC_AUTOMATION_CLIENT_ID=playos-automation
+KC_AUTOMATION_CLIENT_SECRET=local-public-automation-secret
 ACCOUNT_DB_PASSWORD=local-public-account-password
 ACCOUNTD_CLIENT_SECRET=local-public-accountd-secret
 PLAYOS_LEADERBOARDS_DB_PASSWORD=local-public-leaderboards-password
@@ -116,6 +123,12 @@ echo "== starting disposable public stack (project playos-public-test) =="
     tail -60 "$TMP/apply.log" >&2
     exit 1
 }
+CONFIRM_HARDENING=1 "$SCRIPT_DIR/apply-hardening.sh" >"$TMP/harden.log" 2>&1 || {
+    echo "error: apply-hardening failed; see below" >&2
+    tail -60 "$TMP/harden.log" >&2
+    exit 1
+}
+echo "ok   apply-hardening"
 compose up -d --build --wait accountd web caddy >"$TMP/up.log" 2>&1 || {
     echo "error: compose up failed; see below" >&2
     tail -60 "$TMP/up.log" >&2
@@ -178,6 +191,7 @@ grep -E '^ok |public smoke OK' "$TMP/smoke.log"
 echo "== BFF login/session + activate/register page checks =="
 SSL_CERT_FILE="$TMP/caddy-root.crt" ORIGIN="$ORIGIN" \
     python3 - "$TMP" <<'PY'
+import html
 import http.cookiejar
 import json
 import os
@@ -192,8 +206,15 @@ opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), ur
 
 def open_url(url, data=None):
     req = urllib.request.Request(url, data=data)
-    with opener.open(req, timeout=25) as r:
-        return r.geturl(), r.status, r.read().decode(errors="replace")
+    if data is not None:
+        req.add_header("Content-Type", "application/x-www-form-urlencoded")
+    try:
+        with opener.open(req, timeout=25) as r:
+            return r.geturl(), r.status, r.read().decode(errors="replace")
+    except urllib.error.HTTPError as e:
+        body = e.read().decode(errors="replace")
+        print(f"HTTP {e.code} for {req.full_url}: {body[:1200]}", file=sys.stderr)
+        raise
 
 # Sign in through the BFF using the contract-test player user.
 url, status, page = open_url(origin + "/auth/login?next=/")
@@ -209,11 +230,11 @@ for _ in range(8):
             if not name:
                 continue
             val = re.search(r'value="([^"]*)"', tag)
-            fields[name.group(1)] = val.group(1) if val else ""
+            fields[html.unescape(name.group(1))] = html.unescape(val.group(1)) if val else ""
         fields.update({"username": "s27-player", "password": "S27-Player-Pass-1!",
                        "credentialId": fields.get("credentialId", "")})
         body = urllib.parse.urlencode(fields).encode()
-        url, status, page = open_url(urllib.parse.urljoin(url, action.group(1)), body)
+        url, status, page = open_url(urllib.parse.urljoin(url, html.unescape(action.group(1))), body)
         break
     break
 

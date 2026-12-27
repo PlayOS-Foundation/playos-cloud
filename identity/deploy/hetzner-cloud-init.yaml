@@ -1,6 +1,7 @@
 #cloud-config
 # PlayOSUniverse identity stack — Hetzner Cloud server bootstrap (Sprint 103).
-# Paste into the server's "Cloud config" at creation (Ubuntu 24.04).
+# Paste into the server's "Cloud config" at creation (Ubuntu 24.04 or 26.04 LTS;
+# the live PlayOS VPS runs 26.04.1 as of Sprint 120).
 # Replace nothing secret here: all secrets live in /opt/playos-cloud/identity/.env
 # on the server (see docs/identity-vps-deploy.md).
 
@@ -15,10 +16,39 @@ packages:
   - ufw
   - fail2ban
   - unattended-upgrades
+  - restic
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/99-playos-hardening.conf
+    permissions: '0644'
+    content: |
+      # Sprint 120 SSH hardening (key-only; local forwarding kept for admin tunnels).
+      PermitRootLogin prohibit-password
+      PubkeyAuthentication yes
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitEmptyPasswords no
+      AuthenticationMethods publickey
+      X11Forwarding no
+      AllowAgentForwarding no
+      AllowTcpForwarding local
+      GatewayPorts no
+      PermitTunnel no
+      MaxAuthTries 3
+      LoginGraceTime 30
+      ClientAliveInterval 300
+      ClientAliveCountMax 2
+  - path: /etc/apt/apt.conf.d/99playos-unattended-upgrades
+    permissions: '0644'
+    content: |
+      // Sprint 120: security updates install automatically; reboots are scheduled
+      // manually (security-audit.sh reports /var/run/reboot-required).
+      Unattended-Upgrade::Automatic-Reboot "false";
 
 runcmd:
   - [ sh, -c, "if [ ! -f /swapfile ]; then fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab; fi" ]
   - [ sh, -c, "ufw default deny incoming && ufw default allow outgoing && ufw allow OpenSSH && ufw allow 80/tcp && ufw allow 443/tcp && ufw allow 443/udp && ufw --force enable" ]
+  - [ sh, -c, "sshd -t && (systemctl reload ssh || systemctl reload sshd) || true" ]
   - [ sh, -c, "systemctl enable --now fail2ban unattended-upgrades || true" ]
   - [ sh, -c, "curl -fsSL https://get.docker.com | sh" ]
   - [ sh, -c, "systemctl enable --now docker" ]

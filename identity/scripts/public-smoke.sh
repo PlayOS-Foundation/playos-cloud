@@ -29,6 +29,26 @@ bad() { printf 'FAIL %s\n' "$*" >&2; fail=1; }
 
 echo "== public identity smoke: $ORIGIN =="
 
+check_security_headers() {
+    local label="$1" hdrs="$2"
+    grep -qi '^strict-transport-security:.*max-age=' <<<"$hdrs" \
+        && ok "$label: HSTS present" || bad "$label: HSTS missing"
+    grep -qi '^x-content-type-options:[[:space:]]*nosniff' <<<"$hdrs" \
+        && ok "$label: nosniff present" || bad "$label: X-Content-Type-Options nosniff missing"
+    grep -qi '^x-frame-options:[[:space:]]*SAMEORIGIN' <<<"$hdrs" \
+        && ok "$label: X-Frame-Options SAMEORIGIN present" || bad "$label: X-Frame-Options SAMEORIGIN missing"
+    grep -qi '^referrer-policy:' <<<"$hdrs" \
+        && ok "$label: Referrer-Policy present" || bad "$label: Referrer-Policy missing"
+    grep -qi '^permissions-policy:' <<<"$hdrs" \
+        && ok "$label: Permissions-Policy present" || bad "$label: Permissions-Policy missing"
+    if grep -qi '^server:[[:space:]]*caddy' <<<"$hdrs"; then
+        bad "$label: Server: Caddy header still exposed"
+    else
+        ok "$label: Server header suppressed"
+    fi
+}
+
+
 # Discovery + issuer/endpoints
 disc="$(curl -fsS "${CURL_TLS[@]}" --max-time 20 "$ORIGIN/realms/${REALM_NAME}/.well-known/openid-configuration" 2>/dev/null)" \
     || { bad "discovery endpoint unreachable: $ORIGIN/realms/${REALM_NAME}/.well-known/openid-configuration"; disc=""; }
@@ -52,6 +72,33 @@ for path in /admin/ /realms/master/.well-known/openid-configuration; do
         bad "$path is reachable externally (HTTP $code; expected 403/404)"
     fi
 done
+
+# Security headers (Sprint 120) on success + error responses.
+hdrs="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -D - -o /dev/null "$ORIGIN/" 2>/dev/null || true)"
+check_security_headers "site /" "$hdrs"
+hdrs="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -D - -o /dev/null "$ORIGIN/realms/${REALM_NAME}/.well-known/openid-configuration" 2>/dev/null || true)"
+check_security_headers "discovery" "$hdrs"
+hdrs="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -D - -o /dev/null "$ORIGIN/admin/" 2>/dev/null || true)"
+check_security_headers "admin 404" "$hdrs"
+
+# Keycloak login page keeps its own CSP while receiving the Caddy headers.
+if [ -n "${auth:-}" ]; then
+    login_hdrs="$(curl -sS "${CURL_TLS[@]}" -G --max-time 20 -D - -o /dev/null \
+        --data-urlencode 'client_id=playos-web' \
+        --data-urlencode 'response_type=code' \
+        --data-urlencode 'scope=openid' \
+        --data-urlencode "redirect_uri=$ORIGIN/auth/callback" \
+        --data-urlencode 'state=smoke' \
+        --data-urlencode 'code_challenge=smoke01234567890123456789012345678901234567890' \
+        --data-urlencode 'code_challenge_method=S256' \
+        "$auth" 2>/dev/null || true)"
+    if grep -qi '^content-security-policy:.*frame-ancestors' <<<"$login_hdrs"; then
+        ok "Keycloak login page preserves realm CSP"
+    else
+        bad "Keycloak login page lost its realm CSP (or was unreachable)"
+    fi
+    check_security_headers "Keycloak login page" "$login_hdrs"
+fi
 
 # BFF session probe + site.
 session="$(curl -fsS "${CURL_TLS[@]}" --max-time 15 "$ORIGIN/auth/session" 2>/dev/null || true)"

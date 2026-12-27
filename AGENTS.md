@@ -68,5 +68,14 @@ PostgreSQL, object storage (MinIO/S3-compatible), Redis, an auth server
   `api/achievements.yaml`, `Dockerfile.achievementd`, Compose/Caddy routes). Sprint 25 adds the Go account service
   (`cmd/accountd`, `internal/`, `api/openapi.yaml`), the C99 `daemon/`
   (`playos-account`), the TLS mock (`cmd/mock`) and daemon/account tests under
-  `tests/`; see `docs/account-selfhost.md`. Never commit `.env`, rendered
+  `tests/`; see `docs/account-selfhost.md`. Sprint 120 hardens the public VPS/identity stack: exact patched image pins
+(`quay.io/keycloak/keycloak:26.8.4`, `caddy:2.11.9-alpine`, `postgres:16.16-alpine3.24`),
+non-root Go/marketplaced images, Compose hardening (`no-new-privileges`, `cap_drop`,
+read-only rootfs/tmpfs, limits, `x-logging`), the shared Caddy
+`(playos_security_headers)` snippet (import it in every public site block, including
+S118's store site), SSH/cloud-init hardening, the master automation client +
+`scripts/apply-hardening.sh` (`KC_AUTOMATION_CLIENT_ID/SECRET`; TOTP required action),
+restic encrypted backups + `scripts/restore-drill.sh`, `SMTP_*`-gated email verification/
+reset, and the read-only `scripts/security-audit.sh` (`--static` in CI). See
+`docs/security-hardening.md` for the operator runbook. Never commit `.env`, rendered
   realms, exports, secrets, tickets, or generated signing keys.

@@ -163,7 +163,54 @@ apply_publisher() {
     echo "service account 'playos-publisher': secret injected, realm role publisher mapped"
 }
 
+apply_smtp() {
+    local configured=false
+    if [ -n "$SMTP_HOST" ] && [ -n "$SMTP_FROM" ]; then
+        configured=true
+    fi
+    local current updated status
+    current="$(kc_probe GET "/admin/realms/$REALM_NAME" --fail --max-time 15 \
+        -H "Authorization: Bearer $token")"
+    if [ "$configured" = true ]; then
+        if [ "$SMTP_AUTH" = "true" ] && [ -z "$SMTP_PASSWORD" ]; then
+            echo "error: SMTP_HOST/SMTP_FROM set with SMTP_AUTH=true but SMTP_PASSWORD is empty" >&2
+            return 1
+        fi
+        updated="$(jq --arg host "$SMTP_HOST" --arg port "$SMTP_PORT" \
+            --arg from "$SMTP_FROM" --arg from_name "$SMTP_FROM_DISPLAY_NAME" \
+            --arg user "$SMTP_USER" --arg password "$SMTP_PASSWORD" \
+            --arg starttls "$SMTP_STARTTLS" --arg ssl "$SMTP_SSL" --arg auth "$SMTP_AUTH" \
+            '.verifyEmail = true
+             | .resetPasswordAllowed = true
+             | .smtpServer = {
+                 host: $host, port: $port, from: $from, fromDisplayName: $from_name,
+                 ssl: $ssl, starttls: $starttls, auth: $auth, user: $user,
+                 allowutf8: "true"
+               }
+             | if $auth == "true" then .smtpServer.password = $password else . end' <<<"$current")"
+        status="$(kc_probe PUT "/admin/realms/$REALM_NAME" -o /dev/null -w '%{http_code}' --max-time 15 \
+            -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+            --data-binary @- <<<"$updated")"
+        if [ "$status" != "204" ]; then
+            echo "error: failed to configure SMTP on realm '$REALM_NAME' (HTTP $status)" >&2
+            return 1
+        fi
+        echo "smtp: configured host=$SMTP_HOST port=$SMTP_PORT from=$SMTP_FROM verifyEmail=true resetPasswordAllowed=true"
+    else
+        updated="$(jq '.verifyEmail = false | .resetPasswordAllowed = false | .smtpServer = {}' <<<"$current")"
+        status="$(kc_probe PUT "/admin/realms/$REALM_NAME" -o /dev/null -w '%{http_code}' --max-time 15 \
+            -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+            --data-binary @- <<<"$updated")"
+        if [ "$status" != "204" ]; then
+            echo "error: failed to clear SMTP settings on realm '$REALM_NAME' (HTTP $status)" >&2
+            return 1
+        fi
+        echo "smtp: not configured (verifyEmail=false resetPasswordAllowed=false)"
+    fi
+}
+
 apply_provider google "$GOOGLE_CLIENT_ID" "$GOOGLE_CLIENT_SECRET"
 apply_provider github "$GITHUB_CLIENT_ID" "$GITHUB_CLIENT_SECRET"
 apply_accountd
 apply_publisher
+apply_smtp

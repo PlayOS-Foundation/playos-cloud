@@ -2,6 +2,8 @@
 # User-preserving public-origin realm update (Sprint 103).
 # Updates playos-web redirect URIs / web origins and the realm hardening fields
 # in the LIVE realm via the Keycloak Admin API without deleting users/sessions.
+# Deliberately does NOT patch smtpServer (that would wipe the injected SMTP
+# password); run apply-secrets.sh afterwards when SMTP settings changed.
 # Set CONFIRM_PUBLIC_UPDATE=1 (after backing up PostgreSQL) or DRY_RUN=1.
 set -euo pipefail
 
@@ -25,7 +27,8 @@ realm_patch="$(jq -c '{
     bruteForceProtected, failureFactor, waitIncrementSeconds,
     quickLoginCheckMilliSeconds, maxFailureWaitSeconds, maxDeltaTimeSeconds,
     passwordPolicy, verifyEmail, resetPasswordAllowed, registrationAllowed,
-    loginWithEmailAllowed, sslRequired, loginTheme
+    loginWithEmailAllowed, sslRequired, loginTheme,
+    eventsEnabled, eventsListeners, adminEventsEnabled, adminEventsDetailsEnabled
 }' "$rendered")"
 web_patch="$(jq -c '.clients[] | select(.clientId=="playos-web") | {redirectUris, webOrigins}' "$rendered")"
 

@@ -68,6 +68,9 @@ KEYCLOAK_ADMIN_BASE = (
 )
 KEYCLOAK_ADMIN_HOST = os.environ.get("KEYCLOAK_ADMIN_HOST", "").strip()
 PLAYOS_WEB_ORIGIN = os.environ.get("PLAYOS_WEB_ORIGIN", "").rstrip("/")
+AUTOMATION_CLIENT_ID = os.environ.get("KC_AUTOMATION_CLIENT_ID", "")
+AUTOMATION_CLIENT_SECRET = os.environ.get("KC_AUTOMATION_CLIENT_SECRET", "")
+SMTP_ENABLED = bool(os.environ.get("SMTP_HOST") and os.environ.get("SMTP_FROM"))
 REALM = os.environ.get("REALM_NAME", "playos")
 TENANT = os.environ.get("PLAYOS_TENANT", "playos")
 SECOND_REALM = os.environ.get("SECOND_REALM", "")
@@ -205,10 +208,27 @@ class AdminClient:
     def token(self):
         if self._token and time.time() < self._exp:
             return self._token
+        if AUTOMATION_CLIENT_ID and AUTOMATION_CLIENT_SECRET:
+            status, body = json_request(
+                "POST",
+                f"{KEYCLOAK_ADMIN_BASE}/realms/master/protocol/openid-connect/token",
+                data={
+                    "grant_type": "client_credentials",
+                    "client_id": AUTOMATION_CLIENT_ID,
+                    "client_secret": AUTOMATION_CLIENT_SECRET,
+                },
+                form=True,
+                headers=self.headers(),
+            )
+            if status == 200 and "access_token" in body:
+                self._token = body["access_token"]
+                self._exp = time.time() + 30
+                return self._token
         if not ADMIN_USER or not ADMIN_PASS:
             raise unittest.SkipTest(
                 "admin credentials not configured "
-                "(KC_BOOTSTRAP_ADMIN_* or KC_ADMIN_*)"
+                "(KC_AUTOMATION_CLIENT_ID/KC_AUTOMATION_CLIENT_SECRET or "
+                "KC_BOOTSTRAP_ADMIN_*/KC_ADMIN_*)"
             )
         status, body = json_request(
             "POST",
@@ -735,9 +755,12 @@ class RealmHardeningTests(unittest.TestCase):
         self.assertTrue(realm.get("registrationAllowed"))
         self.assertTrue(realm.get("bruteForceProtected"))
         self.assertEqual(realm.get("failureFactor"), 10)
-        self.assertEqual(realm.get("passwordPolicy"), "length(10)")
-        self.assertFalse(realm.get("verifyEmail"))
-        self.assertFalse(realm.get("resetPasswordAllowed"))
+        self.assertEqual(realm.get("passwordPolicy"), "length(12)")
+        self.assertEqual(realm.get("verifyEmail"), SMTP_ENABLED)
+        self.assertEqual(realm.get("resetPasswordAllowed"), SMTP_ENABLED)
+        self.assertTrue(realm.get("eventsEnabled"))
+        self.assertTrue(realm.get("adminEventsEnabled"))
+        self.assertFalse(realm.get("adminEventsDetailsEnabled"))
         self.assertEqual(realm.get("sslRequired"), "external")
 
     def test_web_client_matches_configured_origin(self):
@@ -762,6 +785,51 @@ class RealmHardeningTests(unittest.TestCase):
                 [u for u in web_origins if "localhost" in u or "127.0.0.1" in u],
                 f"localhost web origin present on public client: {web_origins}",
             )
+
+
+class HardeningTests(unittest.TestCase):
+    """Sprint 120: master automation client, master realm hardening, admin TOTP."""
+
+    def test_automation_client_is_master_service_account(self):
+        if not (AUTOMATION_CLIENT_ID and AUTOMATION_CLIENT_SECRET):
+            self.skipTest("automation client not configured")
+        status, clients = ADMIN.api(
+            "GET",
+            "/clients?clientId=" + urllib.parse.quote(AUTOMATION_CLIENT_ID),
+            realm="master",
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(clients, "automation client missing in master realm")
+        client = clients[0]
+        self.assertTrue(client.get("serviceAccountsEnabled"))
+        self.assertFalse(client.get("publicClient"))
+        self.assertFalse(client.get("directAccessGrantsEnabled"))
+
+    def test_master_realm_hardened(self):
+        if not (AUTOMATION_CLIENT_ID and AUTOMATION_CLIENT_SECRET):
+            self.skipTest("automation client not configured")
+        status, realm = ADMIN.api("GET", "", realm="master")
+        self.assertEqual(status, 200)
+        self.assertTrue(realm.get("bruteForceProtected"))
+        self.assertEqual(realm.get("passwordPolicy"), "length(12)")
+        self.assertTrue(realm.get("eventsEnabled"))
+        self.assertTrue(realm.get("adminEventsEnabled"))
+
+    def test_master_admin_requires_totp_setup(self):
+        if not (AUTOMATION_CLIENT_ID and AUTOMATION_CLIENT_SECRET):
+            self.skipTest("automation client not configured")
+        admin_user = os.environ.get("KC_ADMIN_USERNAME") or os.environ.get(
+            "KC_BOOTSTRAP_ADMIN_USERNAME", ""
+        )
+        self.assertTrue(admin_user, "admin username not configured")
+        status, users = ADMIN.api(
+            "GET",
+            "/users?username=" + urllib.parse.quote(admin_user) + "&exact=true",
+            realm="master",
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(users, f"master admin {admin_user} missing")
+        self.assertIn("CONFIGURE_TOTP", users[0].get("requiredActions") or [])
 
 
 class SocialIdpTests(unittest.TestCase):

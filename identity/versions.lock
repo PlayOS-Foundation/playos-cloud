@@ -1,5 +1,6 @@
-# Pinned images for the PlayOS identity backbone (Sprint 27).
-# Never use `latest`; update these pins deliberately and re-run the contract tests.
-KEYCLOAK_IMAGE=quay.io/keycloak/keycloak:26.1
-POSTGRES_IMAGE=postgres:16-alpine
-CADDY_IMAGE=caddy:2.8.4-alpine
+# Pinned images for the PlayOS identity backbone (Sprint 27 / Sprint 120).
+# Never use `latest` or a floating major/minor tag; update these pins deliberately
+# and re-run the contract + security hardening checks.
+KEYCLOAK_IMAGE=quay.io/keycloak/keycloak:26.8.4
+POSTGRES_IMAGE=postgres:16.16-alpine3.24
+CADDY_IMAGE=caddy:2.11.9-alpine

@@ -16,6 +16,8 @@ on:
       - "go.sum"
       - "Dockerfile"
       - "Dockerfile.web"
+      - "Dockerfile.leaderboardd"
+      - "Dockerfile.achievementd"
       - ".dockerignore"
       - ".github/workflows/account.yml"
   pull_request:
@@ -33,6 +35,8 @@ on:
       - "go.sum"
       - "Dockerfile"
       - "Dockerfile.web"
+      - "Dockerfile.leaderboardd"
+      - "Dockerfile.achievementd"
       - ".dockerignore"
       - ".github/workflows/account.yml"
   workflow_dispatch:

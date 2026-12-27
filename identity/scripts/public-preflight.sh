@@ -86,6 +86,30 @@ else
 fi
 [ "${PLAYOS_REGISTER_RATE_LIMIT:-0}" != "0" ] || warn "PLAYOS_REGISTER_RATE_LIMIT=0 disables account registration rate limiting"
 
+if [ -n "${KC_AUTOMATION_CLIENT_ID:-}" ] && [ -n "${KC_AUTOMATION_CLIENT_SECRET:-}" ]; then
+    ok "KC_AUTOMATION_* service-account credentials are configured"
+else
+    warn "KC_AUTOMATION_* not set; run apply-hardening.sh after setting the master automation client"
+fi
+if [ -n "${PLAYOS_BACKUP_OFFSITE_REPOSITORY:-}" ]; then
+    ok "offsite restic repository is configured"
+    [ -r "${PLAYOS_BACKUP_OFFSITE_PASSWORD_FILE:-/root/.playos-backup-password}" ] \
+        && ok "restic password file is readable" \
+        || bad "PLAYOS_BACKUP_OFFSITE_PASSWORD_FILE is not readable"
+else
+    warn "PLAYOS_BACKUP_OFFSITE_REPOSITORY is unset; backups stay in the local encrypted restic repo until configured"
+fi
+if [ -n "${SMTP_HOST:-}" ] || [ -n "${SMTP_FROM:-}" ]; then
+    [ -n "${SMTP_HOST:-}" ] && [ -n "${SMTP_FROM:-}" ] \
+        && ok "SMTP_HOST/SMTP_FROM configured (verifyEmail/resetPasswordAllowed enabled on apply)" \
+        || bad "set both SMTP_HOST and SMTP_FROM (or neither) for email verification"
+    if [ "${SMTP_AUTH:-true}" = "true" ] && [ -z "${SMTP_PASSWORD:-}" ]; then
+        bad "SMTP_AUTH=true but SMTP_PASSWORD is empty"
+    fi
+else
+    warn "SMTP not configured; verifyEmail/resetPasswordAllowed stay disabled (operator action)"
+fi
+
 if [ "${SKIP_NETWORK:-0}" != "1" ]; then
     # ── DNS / WAN / CGNAT advisory ──────────────────────────────────────
     if getent hosts "$PROXY_DOMAIN" >/dev/null 2>&1; then

@@ -1,9 +1,25 @@
+# Shared security headers (Sprint 120) for every public PlayOS site block.
+# Values align with Keycloak's realm browserSecurityHeaders (HSTS includeSubDomains,
+# SAMEORIGIN, nosniff, no-referrer); do not add a CSP here that would override
+# Keycloak's own realm CSP. S118's store.playos.dev site block must import this too.
+(playos_security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+}
+
 # Internet-facing public deployment (Sprint 103): single public hostname with ACME HTTPS.
 # Serves the Foundation site/BFF, Keycloak realm endpoints and the account service.
 # The Keycloak admin console and master realm are deliberately NOT exposed publicly;
 # admin operations run on the host loopback (see docs/identity-selfhost.md).
 {$PROXY_DOMAIN} {
 	encode zstd gzip
+	import playos_security_headers
 
 	# Keep admin and master-realm endpoints off the public internet.
 	@private_admin path /admin /admin/* /realms/master /realms/master/*

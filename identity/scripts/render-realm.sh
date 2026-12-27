@@ -38,6 +38,10 @@ esac
 if [ "${PLAYOS_ALLOW_LOCALHOST_REDIRECT:-0}" = "1" ]; then
     allow_localhost=true
 fi
+smtp_configured=false
+if [ -n "$SMTP_HOST" ] && [ -n "$SMTP_FROM" ]; then
+    smtp_configured=true
+fi
 
 envsubst '${REALM_NAME} ${REALM_DISPLAY_NAME} ${PLAYOS_TENANT} ${PLAYOS_WEB_ORIGIN} ${GOOGLE_CLIENT_ID} ${GITHUB_CLIENT_ID}' \
     < "$template" > "$tmp"
@@ -58,6 +62,38 @@ jq \
       end
     | (.identityProviders[] | select(.alias=="google") | .enabled) = $google_enabled
     | (.identityProviders[] | select(.alias=="github") | .enabled) = $github_enabled
-    ' "$tmp" > "$out"
+    ' "$tmp" > "$out.tmp"
+jq \
+    --argjson smtp_configured "$smtp_configured" \
+    --arg smtp_host "$SMTP_HOST" \
+    --arg smtp_port "$SMTP_PORT" \
+    --arg smtp_user "$SMTP_USER" \
+    --arg smtp_from "$SMTP_FROM" \
+    --arg smtp_from_display_name "$SMTP_FROM_DISPLAY_NAME" \
+    --arg smtp_starttls "$SMTP_STARTTLS" \
+    --arg smtp_ssl "$SMTP_SSL" \
+    --arg smtp_auth "$SMTP_AUTH" \
+    '
+    if $smtp_configured then
+      .verifyEmail = true
+      | .resetPasswordAllowed = true
+      | .smtpServer = {
+          host: $smtp_host,
+          port: $smtp_port,
+          from: $smtp_from,
+          fromDisplayName: $smtp_from_display_name,
+          ssl: $smtp_ssl,
+          starttls: $smtp_starttls,
+          auth: $smtp_auth,
+          user: $smtp_user,
+          allowutf8: "true"
+        }
+    else
+      .verifyEmail = false
+      | .resetPasswordAllowed = false
+      | .smtpServer = {}
+    end
+    ' "$out.tmp" > "$out"
+rm -f "$out.tmp"
 jq -e . "$out" >/dev/null
-echo "rendered realm '$REALM_NAME' (tenant '$PLAYOS_TENANT', web origin '$PLAYOS_WEB_ORIGIN') -> $out"
+echo "rendered realm '$REALM_NAME' (tenant '$PLAYOS_TENANT', web origin '$PLAYOS_WEB_ORIGIN', smtp=${smtp_configured}) -> $out"

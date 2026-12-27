@@ -212,12 +212,16 @@ internet-visible HTTPS callback; see below.
 
 ### SMTP and email verification
 
-No SMTP server is configured in the v1 reference deployment, so `verifyEmail` and
-`resetPasswordAllowed` are disabled. Local email/password accounts are created without an
-email verification round-trip; `email_verified` comes from social IdPs or from an explicit
-administrator/user action. To enable verification emails later, configure Keycloak's realm
-SMTP settings (via Admin UI/API or by adding the SMTP attributes to the realm template) and
-enable `verifyEmail`/`resetPasswordAllowed` there.
+By default no SMTP server is configured, so `verifyEmail` and `resetPasswordAllowed` are
+disabled. Local email/password accounts are created without an email verification
+round-trip; `email_verified` comes from social IdPs or from an explicit administrator/user
+action. Sprint 120 adds the environment contract `SMTP_HOST`, `SMTP_PORT` (587),
+`SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_DISPLAY_NAME`, `SMTP_STARTTLS`,
+`SMTP_SSL`, `SMTP_AUTH`: when `SMTP_HOST` and `SMTP_FROM` are set, `render-realm.sh`
+enables `verifyEmail`/`resetPasswordAllowed` and renders the password-free `smtpServer`
+config, while `apply-secrets.sh` injects the password into the live realm. Leave the SMTP
+variables empty for local/CI stacks; configure a real relay (or Mailpit for local E2E)
+before enabling it. See `docs/security-hardening.md`.
 
 ### Live social smoke
 
@@ -353,7 +357,7 @@ KEYCLOAK_ADMIN_HOST=auth.playos.dev \
 hardening fields in the live realm without deleting users; use `DRY_RUN=1` to inspect the
 planned changes. On a fresh database `./scripts/apply-realm.sh` imports the updated template
 directly. The template sets `bruteForceProtected=true`, `failureFactor=10`,
-`passwordPolicy=length(10)`, keeps `registrationAllowed=true` and `sslRequired=external`,
+`passwordPolicy=length(12)`, keeps `registrationAllowed=true` and `sslRequired=external`,
 and keeps `verifyEmail=false` / `resetPasswordAllowed=false` until SMTP is configured.
 Public renders strip the development localhost redirect URI from `playos-web`.
 
@@ -556,7 +560,11 @@ future fresh deployments. CI proves the template applies cleanly on a fresh data
 long-lived host, create a dedicated master admin, set `KC_ADMIN_USERNAME`/`KC_ADMIN_PASSWORD`
 for the scripts, and remove/disable the bootstrap admin through the Admin API (`kcadm.sh` or
 the loopback API; the public Caddyfile blocks `/admin/*`). Changing the bootstrap env vars
-later does not rotate an already-created admin.
+later does not rotate an already-created admin. Sprint 120 adds
+`KC_AUTOMATION_CLIENT_ID`/`KC_AUTOMATION_CLIENT_SECRET` (master service-account client used
+by scripts/tests via `client_credentials`), `apply-hardening.sh` (master/realm policies +
+audit events + `CONFIGURE_TOTP` required action on the admin, non-destructive), and
+`security-audit.sh`; see `docs/security-hardening.md`.
 
 ## Drift check
 

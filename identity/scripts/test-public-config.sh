@@ -50,6 +50,29 @@ else
     ok "no public /admin reverse_proxy handler"
 fi
 
+# Sprint 120: shared security-headers snippet imported by the public site(s).
+if grep -q '^(playos_security_headers)' "$caddy" && grep -q 'import playos_security_headers' "$caddy"; then
+    ok "Caddyfile defines and imports the playos_security_headers snippet"
+else
+    bad "Caddyfile missing the playos_security_headers snippet/import"
+fi
+for needle in     'Strict-Transport-Security'     'X-Content-Type-Options'     'X-Frame-Options'     'Referrer-Policy'     'Permissions-Policy'     '-Server'; do
+    if grep -qF -- "$needle" "$caddy"; then
+        ok "Caddyfile security headers include $needle"
+    else
+        bad "Caddyfile security headers missing $needle"
+    fi
+done
+
+# Sprint 120: pinned exact image tags (no floating major/minor tags).
+pins="$IDENTITY_DIR/versions.lock"
+grep -qE '^KEYCLOAK_IMAGE=quay.io/keycloak/keycloak:[0-9]+\.[0-9]+\.[0-9]+' "$pins" \
+    && ok "versions.lock pins an exact Keycloak version" || bad "versions.lock Keycloak pin is not an exact version"
+grep -qE '^CADDY_IMAGE=caddy:[0-9]+\.[0-9]+\.[0-9]+-alpine' "$pins" \
+    && ok "versions.lock pins an exact Caddy alpine version" || bad "versions.lock Caddy pin is not an exact alpine version"
+grep -qE '^POSTGRES_IMAGE=postgres:[0-9]+\.[0-9]+-alpine[0-9]' "$pins" \
+    && ok "versions.lock pins an exact Postgres alpine version" || bad "versions.lock Postgres pin is floating (want X.Y-alpineZ)"
+
 # ── .env.example public defaults ─────────────────────────────────────────
 example="$IDENTITY_DIR/.env.example"
 for expected in \
@@ -59,7 +82,10 @@ for expected in \
     'CADDYFILE=./proxy/Caddyfile' \
     'PLAYOS_TICKET_ISSUER=https://auth.playos.dev' \
     'PLAYOS_LEADERBOARDS_DB_PASSWORD=change-me-strong-leaderboards-db-password' \
-    'PLAYOS_ACHIEVEMENTS_DB_PASSWORD=change-me-strong-achievements-db-password'; do
+    'PLAYOS_ACHIEVEMENTS_DB_PASSWORD=change-me-strong-achievements-db-password' \
+    'KC_AUTOMATION_CLIENT_ID=playos-automation' \
+    'SMTP_HOST=' \
+    'PLAYOS_BACKUP_OFFSITE_REPOSITORY='; do
     if grep -qxF "$expected" "$example"; then
         ok ".env.example: $expected"
     else
@@ -83,12 +109,33 @@ jq -e '
 
 jq -e '
   .bruteForceProtected == true and .failureFactor == 10
-  and .passwordPolicy == "length(10)"
+  and .passwordPolicy == "length(12)"
   and .verifyEmail == false and .resetPasswordAllowed == false
   and .registrationAllowed == true and .sslRequired == "external"
+  and .eventsEnabled == true and .adminEventsEnabled == true
+  and .adminEventsDetailsEnabled == false
+  and .smtpServer == {}
 ' "$tmpdir/rendered.json" >/dev/null \
-    && ok "rendered realm hardening fields are present" \
+    && ok "rendered realm hardening fields are present (no SMTP)" \
     || bad "rendered realm hardening fields missing/incorrect"
+
+# Sprint 120: render with SMTP env -> verification/reset enabled, password NOT rendered.
+PLAYOS_ENV_FILE=/dev/null \
+PLAYOS_WEB_ORIGIN=https://auth.playos.dev \
+REALM_NAME=playos PLAYOS_TENANT=playos REALM_DISPLAY_NAME=PlayOSUniverse \
+SMTP_HOST=smtp.test SMTP_PORT=587 SMTP_USER=mailer SMTP_PASSWORD=super-secret-smtp-pass \
+SMTP_FROM=no-reply@playos.dev SMTP_FROM_DISPLAY_NAME=PlayOS \
+    "$SCRIPT_DIR/render-realm.sh" "$tmpdir/rendered-smtp.json" >/dev/null
+if jq -e '
+  .verifyEmail == true and .resetPasswordAllowed == true
+  and .smtpServer.host == "smtp.test" and .smtpServer.port == "587"
+  and .smtpServer.from == "no-reply@playos.dev"
+  and (.smtpServer | has("password") | not)
+' "$tmpdir/rendered-smtp.json" >/dev/null && ! grep -q 'super-secret-smtp-pass' "$tmpdir/rendered-smtp.json"; then
+    ok "SMTP render enables verify/reset and excludes the password"
+else
+    bad "SMTP render fields incorrect or password leaked into rendered realm"
+fi
 
 jq -e '.loginTheme == "playos"' "$tmpdir/rendered.json" >/dev/null \
     && ok "rendered realm uses the playos login theme" \

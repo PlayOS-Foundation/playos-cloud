@@ -1,6 +1,7 @@
 # Deploying the public identity stack on a Hetzner VPS (Sprint 103)
 
-This is the primary path for `https://auth.playos.dev/`: a single Ubuntu 24.04 VPS at
+This is the primary path for `https://auth.playos.dev/`: a single Ubuntu LTS VPS (24.04 or
+26.04; the live PlayOS VPS runs Ubuntu 26.04.1 as of Sprint 120) at
 Hetzner Cloud runs the full identity Compose stack (`postgres`, `keycloak`, `accountd`,
 `web`, `caddy`) with a public IPv4 and ports 80/443 reachable. It replaces the
 home-router/double-NAT plan; the home LAN Docker stack is no longer required.
@@ -24,7 +25,7 @@ For LAN-only testing, Caddy behavior, the realm contract, and rollback details s
 ## 1. Create the server
 
 1. In Hetzner Cloud create a server:
-   - **Image:** Ubuntu 24.04
+   - **Image:** Ubuntu 24.04 or 26.04 LTS (the live VPS uses 26.04.1)
    - **Type:** CAX11 (2 Arm64 vCPU, 4 GB) — Hetzner may only offer the Arm64 CAX11 here;
      every pinned image (`keycloak:26.1`, `postgres:16-alpine`, `caddy:2.8.4-alpine`,
      `golang:1.22-alpine`) publishes a `linux/arm64` manifest, and Docker builds `accountd`
@@ -240,11 +241,35 @@ over loopback on the VPS with the public `Host` header.
 1. Create a dedicated master-realm admin and set `KC_ADMIN_USERNAME`/`KC_ADMIN_PASSWORD`
    in `.env` (the scripts prefer `KC_ADMIN_*` over `KC_BOOTSTRAP_ADMIN_*`).
 2. Disable or remove the temporary bootstrap admin in the master realm. Changing
-   `KC_BOOTSTRAP_ADMIN_*` later does not rotate an existing admin.
+   `KC_BOOTSTRAP_ADMIN_*` later does not rotate an existing admin (and `KC_BOOTSTRAP_ADMIN_PASSWORD`
+   must stay non-empty for Compose interpolation; leave it inert).
+3. Sprint 120: add `KC_AUTOMATION_CLIENT_ID=playos-automation` and
+   `KC_AUTOMATION_CLIENT_SECRET=<openssl rand -hex 32>` to `.env` (never print it).
+4. Back up PostgreSQL, then run the non-destructive hardening script:
+
+   ```sh
+   cd /opt/playos-cloud/identity
+   ./scripts/backup-postgres.sh
+   CONFIRM_HARDENING=1 ./scripts/apply-hardening.sh
+   ./scripts/check-drift.sh
+   ```
+
+   This creates/updates the master `playos-automation` service-account client (mapped to
+   the master `admin` role), enables master/realm brute-force and password policy
+   (`length(12)`), audit events, sets the `CONFIGURE_TOTP` required action on the
+   dedicated admin (operator enrolls the authenticator and stores recovery codes
+   offline on the next admin login), keeps `admin` disabled, retains `playos-device`'s
+   required password grant, and disables `admin-cli` direct grants once automation is
+   proven. Scripts and contract tests now obtain admin tokens through
+   `client_credentials` (`lib.sh:admin_token()`/`tests/identity/test_contract.py`).
+   The public smoke check confirms `/admin` and `/realms/master` are not reachable
+   through `auth.playos.dev`; `security-audit.sh` reports whether TOTP enrollment is
+   still pending.
 
 Use `kcadm.sh` inside the container (against `http://localhost:8080`) or the loopback
-Admin REST API with `Host: auth.playos.dev` and `X-Forwarded-Proto: https`. The public
-Smoke check confirms `/admin` is not reachable through `auth.playos.dev`.
+Admin REST API with `Host: auth.playos.dev` and `X-Forwarded-Proto: https`. Keep a
+break-glass path (open SSH session, `ssh -L` local tunnel, Hetzner console) and never run
+`apply-realm.sh` with `FORCE_REALM_IMPORT=1` on a realm with users.
 
 ## 8. Backups and restore
 
@@ -265,6 +290,20 @@ It writes mode-600 SQL dumps to `PLAYOS_BACKUP_DIR` (default
 
 Enable Hetzner automatic snapshots/backups as a second layer. Copy dumps off the VPS if
 you want protection against losing the server itself.
+
+Sprint 120 adds an encrypted restic snapshot on every backup run: the current SQL dumps,
+`identity/.env` and (after S118) `identity/marketplace/store-key.sec` are snapshotted to
+`PLAYOS_BACKUP_OFFSITE_REPOSITORY` when set, otherwise to a local encrypted restic repo
+under `/var/backups/playos-identity/restic-repo`. The restic password file defaults to
+`/root/.playos-backup-password` (mode 600; generate once with `openssl rand -hex 32`, keep
+a copy offline). Retention is 7 daily / 4 weekly / 3 monthly. Install `restic` (`apt-get
+install -y restic`, also in cloud-init). To configure offsite backups, create an SFTP
+Hetzner Storage Box or S3 bucket, store credentials root-only, set
+`PLAYOS_BACKUP_OFFSITE_REPOSITORY` and run `backup-postgres.sh`; verify a snapshot with
+`restic snapshots` (never print the password). Rehearse a restore with
+`./scripts/restore-drill.sh`, which restores the latest snapshot into a throwaway
+PostgreSQL container, verifies the databases/table counts and restored `.env`, cleans up,
+and writes `$PLAYOS_BACKUP_DIR/restore-drill.ok`. See `docs/security-hardening.md`.
 
 Restore Keycloak data:
 
@@ -292,6 +331,20 @@ docker compose --env-file versions.lock --env-file .env start accountd
 The `keycloak` PostgreSQL user is the cluster superuser, so it can dump/restore the
 `playos_account` database owned by `playos_account`.
 
+## 8a. Security hardening (Sprint 120)
+
+Sprint 120 also adds shared Caddy security headers/HSTS on all public responses
+(`(playos_security_headers)` snippet in `proxy/Caddyfile`, imported by the auth site and
+S118's store site; `/admin` + `/realms/master` remain 404), hardened non-root Compose
+services (no-new-privileges, `cap_drop`, read-only rootfs/tmpfs, memory/CPU/pids limits,
+Compose log rotation), SSH key-only hardening (no X11/agent forwarding, `AllowTcpForwarding
+local` for admin tunnels) persisted in `hetzner-cloud-init.yaml`, and the read-only
+`security-audit.sh` gate (`--static` in CI; full run on the VPS). SMTP email verification
+and password reset are configured through the `SMTP_*` environment contract; keep
+`verifyEmail`/`resetPasswordAllowed` off until real email delivery works. The complete
+operator runbook (MFA, SMTP, offsite restic, audit) is in
+[`docs/security-hardening.md`](security-hardening.md).
+
 ## 9. Wire the ROG Ally
 
 Back up `/data/config/universe-*`, then set:
@@ -318,6 +371,8 @@ cd identity
 docker compose --env-file versions.lock --env-file .env pull
 docker compose --env-file versions.lock --env-file .env up -d --build
 ./scripts/check-drift.sh
+./scripts/public-smoke.sh https://auth.playos.dev
+./scripts/security-audit.sh
 ```
 
 Roll back a bad identity release by checking out the previous `playos-cloud` commit (or
