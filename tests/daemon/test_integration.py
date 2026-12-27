@@ -277,14 +277,19 @@ def main():
         assert not tr["ok"] and tr["error"] == "unlinked", tr
 
         # S112: trusted shell ServiceTicket (explicit profile/service/title).
+        # `default` was just unlinked above; the linked profile is `u5`.
         r = daemon_request(sock, {"v": 1, "type": "ServiceTicket",
                                   "profile_id": "default", "service": "leaderboards",
+                                  "title": "com.example.cloud-demo"})
+        assert not r["ok"] and r["error"] == "unlinked", r
+        r = daemon_request(sock, {"v": 1, "type": "ServiceTicket",
+                                  "profile_id": "u5", "service": "leaderboards",
                                   "title": "com.example.cloud-demo"})
         assert r["ok"] and r["ticket"] and r["expires_in"] > 0, r
         assert r["base_url"] == f"https://127.0.0.1:{MOCK_PORT}", r
         assert r["ticket"].count(".") == 2, r
         r = daemon_request(sock, {"v": 1, "type": "ServiceTicket",
-                                  "profile_id": "default", "service": "leaderboards",
+                                  "profile_id": "u5", "service": "leaderboards",
                                   "title": "bad/title"})
         assert not r["ok"] and r["error"] == "denied", r
 
