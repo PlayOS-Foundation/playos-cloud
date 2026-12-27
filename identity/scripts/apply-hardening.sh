@@ -76,7 +76,11 @@ client_json="$(jq -n --arg id "$automation_id" --arg secret "$automation_secret"
     authorizationServicesEnabled: false,
     fullScopeAllowed: true,
     redirectUris: [],
-    webOrigins: []
+    webOrigins: [],
+    attributes: {
+      "client.use.lightweight.access.token.enabled": "true",
+      "realm_client": "false"
+    }
 }')"
 
 existing="$(admin_master GET "/clients?clientId=$automation_id")"
