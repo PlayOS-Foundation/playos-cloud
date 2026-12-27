@@ -18,7 +18,7 @@ def sort_role_composites:
 del(.id, .notBefore, .keycloakVersion)
 | del(.supportedLocales)
 | .components |= del(.["org.keycloak.keys.KeyProvider"])
-| if .smtpServer then .smtpServer |= del(.password) else . end
+| if .smtpServer then .smtpServer |= (del(.password) | if .user? == "" then del(.user) else . end) else . end
 | if .identityProviders then .identityProviders |= map(.config |= (
       del(.clientSecret)
       | if (.clientId // "") == "" then del(.clientId) else . end

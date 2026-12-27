@@ -77,7 +77,7 @@ jq \
     if $smtp_configured then
       .verifyEmail = true
       | .resetPasswordAllowed = true
-      | .smtpServer = {
+      | .smtpServer = ({
           host: $smtp_host,
           port: $smtp_port,
           from: $smtp_from,
@@ -85,9 +85,8 @@ jq \
           ssl: $smtp_ssl,
           starttls: $smtp_starttls,
           auth: $smtp_auth,
-          user: $smtp_user,
           allowutf8: "true"
-        }
+        } + (if $smtp_user != "" then {user: $smtp_user} else {} end))
     else
       .verifyEmail = false
       | .resetPasswordAllowed = false
