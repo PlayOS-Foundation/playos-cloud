@@ -109,7 +109,11 @@ against a realm that already has users.
    password), and run `./scripts/restore-drill.sh`. Until a destination is configured,
    the local encrypted restic repo still exists and the audit reports an offsite warning.
 4. **Hetzner Cloud console:** confirm the Cloud Firewall allows only 22/80/443 and
-   review automatic backups/snapshots (including the S118 marketplace volume).
+   review automatic server backups. Note Hetzner Cloud Volumes do not support
+   snapshots/backups; S118 package blobs at `/srv/marketplace` rely on Hetzner block
+   replication, Postgres/restic backups of catalog metadata + store key, publisher
+   re-upload, and (once configured) offsite restic/Storage Box sync of
+   `/srv/marketplace/packages` — see `playos-marketplace/docs/vps-deploy.md`.
 
 ## Optional overrides
 
