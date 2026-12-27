@@ -42,8 +42,8 @@ del(.id, .notBefore, .keycloakVersion)
 | if .clientScopes then .clientScopes |= (map(select(.name != "kc-admin-api" and .name != "AuthnContextClassRef")) | map(if .attributes then .attributes |= (if .["consent.screen.text"] == "" then del(.["consent.screen.text"]) else . end) else . end) | sort_by(.name) | map(sort_protocol_mappers)) else . end
 | if .identityProviders then .identityProviders |= sort_by(.alias) else . end
 | if .identityProviderMappers then .identityProviderMappers |= sort_by(.name) else . end
-| if .defaultDefaultClientScopes then .defaultDefaultClientScopes |= sort else . end
-| if .defaultOptionalClientScopes then .defaultOptionalClientScopes |= sort else . end
+| if .defaultDefaultClientScopes then .defaultDefaultClientScopes |= (map(select(. != "AuthnContextClassRef")) | sort) else . end
+| if .defaultOptionalClientScopes then .defaultOptionalClientScopes |= (map(select(. != "AuthnContextClassRef")) | sort) else . end
 | if .scopeMappings then .scopeMappings |= (sort_by(.clientScope) | map(if .roles then .roles |= sort else . end)) else . end
 | if .clientScopeMappings then .clientScopeMappings |= map_values((sort_by(.client) | map(if .roles then .roles |= sort else . end))) else . end
 | if .authenticationFlows then .authenticationFlows |= (sort_by(.alias) | map(
@@ -51,7 +51,7 @@ del(.id, .notBefore, .keycloakVersion)
       then .authenticationExecutions |= sort_by(.priority, .authenticator, .flowAlias)
       else . end)) else . end
 | if .authenticatorConfig then .authenticatorConfig |= sort_by(.alias) else . end
-| if .requiredActions then .requiredActions |= sort_by(.alias) else . end
+| if .requiredActions then .requiredActions |= (map(select(.alias != "idp_link")) | sort_by(.alias) | map(del(.priority))) else . end
 | if .components then .components |= with_entries(
       .value |= (map(select(.providerId != "default-roles" and .providerId != "scope"))
         | map(.config |= with_entries(.value |= (if type == "array" then sort else . end)))
