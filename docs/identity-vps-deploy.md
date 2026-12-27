@@ -120,6 +120,7 @@ logs):
 openssl rand -hex 24   # KC_DB_PASSWORD
 openssl rand -hex 24   # ACCOUNT_DB_PASSWORD
 openssl rand -hex 24   # ACCOUNTD_CLIENT_SECRET
+openssl rand -hex 24   # PUBLISHER_CLIENT_SECRET
 openssl rand -hex 32   # PLAYOS_WEB_SESSION_KEY (must stay stable across restarts)
 openssl rand 32 | base64 | tr '+/' '-_' | tr -d '='   # seed for PLAYOS_TICKET_KEYS
 ```
@@ -130,6 +131,7 @@ Set:
 KC_DB_PASSWORD=<random>
 ACCOUNT_DB_PASSWORD=<random>
 ACCOUNTD_CLIENT_SECRET=<random>
+PUBLISHER_CLIENT_SECRET=<random>
 PLAYOS_WEB_SESSION_KEY=<random hex>
 PLAYOS_TICKET_KEYS='{"k1":"<base64url 32-byte seed>"}'
 KC_BOOTSTRAP_ADMIN_USERNAME=admin

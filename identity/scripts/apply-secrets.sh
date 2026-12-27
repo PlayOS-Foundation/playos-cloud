@@ -112,6 +112,58 @@ apply_accountd() {
     echo "service account 'playos-accountd': secret injected, roles manage-users + view-users"
 }
 
+apply_publisher() {
+    local secret="${PUBLISHER_CLIENT_SECRET:-}"
+    if [ -z "$secret" ]; then
+        echo "service account 'playos-publisher': secret not configured (marketplace publishing disabled)"
+        return 0
+    fi
+    local client_id
+    client_id="$(kc_probe GET "/admin/realms/$REALM_NAME/clients?clientId=playos-publisher" \
+        --fail --max-time 15 -H "Authorization: Bearer $token" | jq -r '.[0].id // empty')"
+    if [ -z "$client_id" ]; then
+        echo "error: client 'playos-publisher' not found in realm '$REALM_NAME'" >&2
+        return 1
+    fi
+    local current updated status
+    current="$(kc_probe GET "/admin/realms/$REALM_NAME/clients/$client_id" \
+        --fail --max-time 15 -H "Authorization: Bearer $token")"
+    updated="$(jq --arg secret "$secret" '.secret = $secret' <<<"$current")"
+    status="$(kc_probe PUT "/admin/realms/$REALM_NAME/clients/$client_id" \
+        -o /dev/null -w '%{http_code}' --max-time 15 \
+        -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+        --data-binary @- <<<"$updated")"
+    if [ "$status" != "204" ]; then
+        echo "error: failed to set playos-publisher client secret (HTTP $status)" >&2
+        return 1
+    fi
+
+    # Least-privilege service account: realm role 'publisher' only.
+    local sa_user role status_role
+    sa_user="$(kc_probe GET "/admin/realms/$REALM_NAME/clients/$client_id/service-account-user" \
+        --fail --max-time 15 -H "Authorization: Bearer $token" | jq -r '.id // empty')"
+    if [ -z "$sa_user" ]; then
+        sa_user="$(kc_probe GET "/admin/realms/$REALM_NAME/users?username=service-account-playos-publisher&exact=true" \
+            --fail --max-time 15 -H "Authorization: Bearer $token" | jq -r '.[0].id // empty')"
+    fi
+    if [ -z "$sa_user" ]; then
+        echo "error: playos-publisher service-account user not found" >&2
+        return 1
+    fi
+    role="$(kc_probe GET "/admin/realms/$REALM_NAME/roles/publisher" \
+        --fail --max-time 15 -H "Authorization: Bearer $token")"
+    status_role="$(kc_probe POST "/admin/realms/$REALM_NAME/users/$sa_user/role-mappings/realm" \
+        -o /dev/null -w '%{http_code}' --max-time 15 \
+        -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+        --data-binary "[$role]")"
+    if [ "$status_role" != "204" ] && [ "$status_role" != "200" ]; then
+        echo "error: failed to map playos-publisher realm role (HTTP $status_role)" >&2
+        return 1
+    fi
+    echo "service account 'playos-publisher': secret injected, realm role publisher mapped"
+}
+
 apply_provider google "$GOOGLE_CLIENT_ID" "$GOOGLE_CLIENT_SECRET"
 apply_provider github "$GITHUB_CLIENT_ID" "$GITHUB_CLIENT_SECRET"
 apply_accountd
+apply_publisher
