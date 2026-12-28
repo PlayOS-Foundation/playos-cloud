@@ -75,6 +75,9 @@
 	handle /packages/* {
 		reverse_proxy marketplaced:8080
 	}
+	handle /deltas/* {
+		reverse_proxy marketplaced:8080
+	}
 	handle /healthz {
 		reverse_proxy marketplaced:8080
 	}
