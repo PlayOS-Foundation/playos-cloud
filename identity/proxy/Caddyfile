@@ -85,6 +85,9 @@
 	handle /assets/* {
 		reverse_proxy marketplaced:8080
 	}
+	handle /app.html {
+		reverse_proxy marketplaced:8080
+	}
 	handle /app/* {
 		reverse_proxy marketplaced:8080
 	}
