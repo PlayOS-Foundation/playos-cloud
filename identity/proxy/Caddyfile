@@ -81,6 +81,16 @@
 	handle /healthz {
 		reverse_proxy marketplaced:8080
 	}
+	# S133: player storefront served by marketplaced (embedded static portal).
+	handle /assets/* {
+		reverse_proxy marketplaced:8080
+	}
+	handle /app/* {
+		reverse_proxy marketplaced:8080
+	}
+	handle / {
+		reverse_proxy marketplaced:8080
+	}
 	handle {
 		respond "Not Found" 404
 	}

@@ -367,6 +367,33 @@ external smoke: `./scripts/marketplace-smoke.sh https://store.playos.dev` and
 `./scripts/public-smoke.sh https://auth.playos.dev`; full `./scripts/security-audit.sh`
 checks the store routes/headers/TLS, volume mount/owner/usage and store-key backup.
 
+### Store portal sign-in (Sprint 133)
+
+The PlayOS Store player portal (`https://store.playos.dev`, served by `marketplaced`)
+reuses this BFF for player sign-in. Add to `identity/.env`:
+
+```sh
+PLAYOS_WEB_ALLOWED_NEXT_ORIGINS=https://store.playos.dev
+PLAYOS_WEB_CORS_ORIGINS=https://store.playos.dev,https://playos.dev
+```
+
+`PLAYOS_WEB_ALLOWED_NEXT_ORIGINS` lets `/auth/login` and `/auth/register` return to the
+allowlisted absolute origin (`?next=https://store.playos.dev/...`); relative paths always
+work. `PLAYOS_WEB_CORS_ORIGINS` enables exact-origin credentialed CORS
+(`Access-Control-Allow-Origin: <origin>`, `Access-Control-Allow-Credentials: true`,
+`Vary: Origin`) on `/auth/session` and `/auth/logout` only — `playos.dev` needs it for the
+session-aware Store link, `store.playos.dev` for the signed-in header. Empty values keep
+the previous same-origin-only behavior; invalid origins fail BFF startup. After editing,
+`docker compose up -d web` (the Caddyfile in this repo already routes the store portal
+paths to `marketplaced`).
+
+Verify:
+```sh
+curl -sS -D - -o /dev/null -H 'Origin: https://store.playos.dev' https://auth.playos.dev/auth/session \
+  | grep -iE '^(access-control-allow-origin|access-control-allow-credentials|vary):'
+curl -sS -D - -o /dev/null -H 'Origin: https://evil.invalid' https://auth.playos.dev/auth/session | grep -i '^access-control' || echo 'ok: no CORS for unlisted origin'
+```
+
 ## 9. Wire the ROG Ally
 
 Back up `/data/config/universe-*`, then set:

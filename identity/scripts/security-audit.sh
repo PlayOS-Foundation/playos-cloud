@@ -61,6 +61,9 @@ if [ "$STATIC_MODE" = "1" ]; then
         && grep -q 'MARKETPLACE_DOMAIN' "$compose_file" \
         && ok "Compose has the marketplace service/DB env/domain wiring" \
         || bad "Compose missing marketplaced service/DB env/domain wiring"
+    grep -q 'PLAYOS_WEB_ALLOWED_NEXT_ORIGINS' "$compose_file" && grep -q 'PLAYOS_WEB_CORS_ORIGINS' "$compose_file" \
+        && ok "Compose has S133 BFF next-origin/CORS env wiring" \
+        || bad "Compose missing S133 BFF next-origin/CORS env wiring"
     for needle in 'no-new-privileges:true' 'cap_drop' 'read_only: true' 'mem_limit' 'pids_limit' 'x-logging:'; do
         grep -qF -- "$needle" "$compose_file" && ok "Compose contains $needle" || bad "Compose missing $needle"
     done
@@ -79,6 +82,12 @@ if [ "$STATIC_MODE" = "1" ]; then
         ok "store site block imports the security headers snippet"
     else
         bad "store site block missing or not importing playos_security_headers"
+    fi
+    if grep -qF 'handle /assets/*' "$caddy" && grep -qF 'handle /app/*' "$caddy" \
+        && grep -qF 'handle / {' "$caddy"; then
+        ok "store site block routes the S133 player portal to marketplaced"
+    else
+        bad "store site block missing the S133 portal route handles"
     fi
     for needle in 'Strict-Transport-Security' 'X-Content-Type-Options' 'X-Frame-Options' 'Referrer-Policy' 'Permissions-Policy' '-Server'; do
         grep -qF -- "$needle" "$caddy" && ok "Caddy header $needle" || bad "Caddy header missing $needle"
@@ -105,7 +114,7 @@ if [ "$STATIC_MODE" = "1" ]; then
     grep -q 'write_files:' "$IDENTITY_DIR/deploy/hetzner-cloud-init.yaml" \
         && grep -q 'restic' "$IDENTITY_DIR/deploy/hetzner-cloud-init.yaml" \
         && ok "cloud-init persists SSH hardening + restic" || bad "cloud-init missing SSH write_files/restic"
-    for key in KC_AUTOMATION_CLIENT_ID SMTP_HOST PLAYOS_BACKUP_OFFSITE_REPOSITORY; do
+    for key in KC_AUTOMATION_CLIENT_ID SMTP_HOST PLAYOS_BACKUP_OFFSITE_REPOSITORY PLAYOS_WEB_ALLOWED_NEXT_ORIGINS PLAYOS_WEB_CORS_ORIGINS; do
         grep -q "^${key}=" "$IDENTITY_DIR/.env.example" && ok ".env.example has $key" || bad ".env.example missing $key"
     done
     if bash -n "$IDENTITY_DIR"/scripts/*.sh 2>/dev/null; then
@@ -377,6 +386,27 @@ if command -v curl >/dev/null 2>&1; then
         ok "marketplace catalog signed and valid ($(jq -r '.items | length' <<<"$store_cat") item(s))"
     else
         bad "marketplace catalog missing/invalid/unsigned"
+    fi
+    portal_body="$(curl -sS --max-time 15 "$STORE_ORIGIN/" 2>/dev/null || true)"
+    if grep -q 'PlayOS Store' <<<"$portal_body" && grep -q 'assets/portal.js' <<<"$portal_body"; then
+        ok "marketplace portal / serves the PlayOS Store front page"
+    else
+        bad "marketplace portal / missing or not the store portal"
+    fi
+    code="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$STORE_ORIGIN/app/com.example.nonexistent" 2>/dev/null || echo 000)"
+    if [ "$code" = "404" ]; then ok "marketplace portal unknown app -> 404"; else bad "marketplace portal unknown app -> HTTP $code"; fi
+    cors_hdrs="$(curl -sS --max-time 15 -D - -o /dev/null -H "Origin: $STORE_ORIGIN" "$ORIGIN/auth/session" 2>/dev/null || true)"
+    if grep -qi "^access-control-allow-origin:[[:space:]]*${STORE_ORIGIN}" <<<"$cors_hdrs" \
+        && grep -qi '^access-control-allow-credentials:[[:space:]]*true' <<<"$cors_hdrs"; then
+        ok "BFF /auth/session allows the store origin with credentials"
+    else
+        bad "BFF /auth/session CORS missing for $STORE_ORIGIN"
+    fi
+    cors_bad="$(curl -sS --max-time 15 -D - -o /dev/null -H "Origin: https://evil.invalid" "$ORIGIN/auth/session" 2>/dev/null || true)"
+    if grep -qi '^access-control-allow-origin:' <<<"$cors_bad"; then
+        bad "BFF /auth/session grants CORS to an unlisted origin"
+    else
+        ok "BFF /auth/session rejects unlisted CORS origins"
     fi
     mk_hdrs="$(curl -sS --max-time 15 -D - -o /dev/null "$STORE_ORIGIN/healthz" 2>/dev/null || true)"
     for pair in \

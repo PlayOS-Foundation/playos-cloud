@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Public hosted-marketplace smoke check (Sprint 118).
+# Public hosted-marketplace smoke check (Sprint 118 + S133).
 # Verifies https://store.playos.dev health, store metadata, signed catalog,
-# Caddy security headers/Server suppression, 404 fallback and TLS certificate.
+# the embedded player portal (/ / /app/<id> / 404), Caddy security headers/Server
+# suppression, 404 fallback and TLS certificate.
 # Usage: marketplace-smoke.sh [origin]
 set -euo pipefail
 
@@ -53,7 +54,32 @@ else
 fi
 rm -f "$cat_body"
 
-for path in / /admin/ /realms/master/.well-known/openid-configuration; do
+portal_body="$(mktemp)"
+code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -D "${portal_body}.hdrs" -o "$portal_body" -w '%{http_code}' "$ORIGIN/" 2>/dev/null || echo 000)"
+if [ "$code" = "200" ] && grep -qi '^content-type:[[:space:]]*text/html' "${portal_body}.hdrs" \
+    && grep -q 'PlayOS Store' "$portal_body" && grep -q 'assets/portal.js' "$portal_body"; then
+    ok "portal / -> 200 text/html (PlayOS Store)"
+else
+    bad "portal / returned HTTP $code or is not the store portal: $(head -c 200 "$portal_body")"
+fi
+rm -f "$portal_body" "${portal_body}.hdrs"
+
+code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -o /dev/null -w '%{http_code}' "$ORIGIN/assets/portal.css" 2>/dev/null || echo 000)"
+if [ "$code" = "200" ]; then ok "portal /assets/portal.css -> 200"; else bad "portal /assets/portal.css -> HTTP $code"; fi
+
+nf_body="$(mktemp)"
+code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -o "$nf_body" -w '%{http_code}' "$ORIGIN/app/com.example.nonexistent" 2>/dev/null || echo 000)"
+if [ "$code" = "404" ] && grep -q 'Page not found' "$nf_body"; then
+    ok "portal /app/<unknown> -> 404 themed page"
+else
+    bad "portal /app/<unknown> returned HTTP $code (expected 404 themed page)"
+fi
+rm -f "$nf_body"
+
+code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -o /dev/null -w '%{http_code}' "$ORIGIN/api/v1/marketplace/nope" 2>/dev/null || echo 000)"
+if [ "$code" = "404" ]; then ok "unknown API path -> 404"; else bad "unknown API path returned HTTP $code (expected 404)"; fi
+
+for path in /admin/ /realms/master/.well-known/openid-configuration; do
     code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -o /dev/null -w '%{http_code}' "$ORIGIN$path" 2>/dev/null || echo 000)"
     if [ "$code" = "404" ] || [ "$code" = "403" ]; then
         ok "$path denied/not-found (HTTP $code)"

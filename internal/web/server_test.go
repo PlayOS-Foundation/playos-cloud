@@ -91,6 +91,10 @@ func (m *mockOIDC) makeIDToken(nonce string, exp int64) string {
 }
 
 func newTestServer(t *testing.T) (*Server, *mockOIDC, *httptest.Server) {
+	return newTestServerWith(t, nil)
+}
+
+func newTestServerWith(t *testing.T, mutate func(*Config)) (*Server, *mockOIDC, *httptest.Server) {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -108,7 +112,7 @@ func newTestServer(t *testing.T) (*Server, *mockOIDC, *httptest.Server) {
 	if err := os.WriteFile(filepath.Join(site, "index.html"), []byte("<h1>PlayOS</h1>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := New(Config{
+	cfg := Config{
 		Issuer:          m.issuer,
 		ClientID:        "playos-web",
 		RedirectURL:     "http://example.test/auth/callback",
@@ -117,7 +121,11 @@ func newTestServer(t *testing.T) (*Server, *mockOIDC, *httptest.Server) {
 		DeviceVerifyURL: m.issuer + "/device",
 		SiteDir:         site,
 		SessionKey:      []byte("test-session-key"),
-	})
+	}
+	if mutate != nil {
+		mutate(&cfg)
+	}
+	srv, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,5 +289,199 @@ func TestStaticIndex(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("healthz status=%d", resp.StatusCode)
+	}
+}
+
+func TestAllowedNextOrigins(t *testing.T) {
+	srv, _, _ := newTestServerWith(t, func(c *Config) {
+		c.AllowedNextOrigins = []string{"https://store.playos.dev/", "http://localhost:8000"}
+	})
+	cases := map[string]string{
+		"":                              "/",
+		"/activate?user_code=ABCD-EFGH": "/activate?user_code=ABCD-EFGH",
+		"/":                             "/",
+		"https://store.playos.dev/":     "https://store.playos.dev/",
+		"https://store.playos.dev/app/com.example": "https://store.playos.dev/app/com.example",
+		"https://store.playos.dev":                 "https://store.playos.dev",
+		"http://localhost:8000/?catalog=c.json":    "http://localhost:8000/?catalog=c.json",
+		// Rejections: other hosts, lookalikes, scheme downgrade/mismatch, userinfo, schemes.
+		"https://evil.test/":                  "/",
+		"https://store.playos.dev.evil.test/": "/",
+		"https://evil.store.playos.dev/":      "/",
+		"https://store.playos.dev@evil.test/": "/",
+		"http://store.playos.dev/":            "/",
+		"https://store.playos.dev:8443/":      "/",
+		"//store.playos.dev/":                 "/",
+		"javascript:alert(1)":                 "/",
+		"https://store.playos.dev/\\evil":     "/",
+		" https://store.playos.dev/":          "/",
+		"http://localhost:8001/":              "/",
+	}
+	for raw, want := range cases {
+		if got := srv.allowedNext(raw); got != want {
+			t.Fatalf("allowedNext(%q) = %q, want %q", raw, got, want)
+		}
+	}
+	// Default config keeps absolute URLs rejected.
+	plain, _, _ := newTestServer(t)
+	if got := plain.allowedNext("https://store.playos.dev/"); got != "/" {
+		t.Fatalf("default allowedNext accepted absolute URL: %q", got)
+	}
+}
+
+func TestInvalidAllowedOrigins(t *testing.T) {
+	for _, bad := range []string{"https://store.playos.dev/path", "not-a-url", "ftp://store.playos.dev", "https://user@store.playos.dev"} {
+		if _, err := New(Config{
+			Issuer: "https://auth.example/realms/playos", ClientID: "playos-web",
+			RedirectURL:        "https://auth.example/auth/callback",
+			AllowedNextOrigins: []string{bad},
+		}); err == nil {
+			t.Fatalf("AllowedNextOrigins %q accepted", bad)
+		}
+		if _, err := New(Config{
+			Issuer: "https://auth.example/realms/playos", ClientID: "playos-web",
+			RedirectURL: "https://auth.example/auth/callback",
+			CORSOrigins: []string{bad},
+		}); err == nil {
+			t.Fatalf("CORSOrigins %q accepted", bad)
+		}
+	}
+}
+
+func TestCORSHeadersOnSessionAndLogout(t *testing.T) {
+	_, _, ts := newTestServerWith(t, func(c *Config) {
+		c.CORSOrigins = []string{"https://store.playos.dev", "https://playos.dev"}
+	})
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+	get := func(path, origin string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, ts.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		resp, err := noRedirect.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp
+	}
+
+	// Allowed origin on /auth/session.
+	resp := get("/auth/session", "https://store.playos.dev")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("session status=%d", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "https://store.playos.dev" {
+		t.Fatalf("ACAO=%q", got)
+	}
+	if got := resp.Header.Get("Access-Control-Allow-Credentials"); got != "true" {
+		t.Fatalf("ACAC=%q", got)
+	}
+	if !strings.Contains(strings.Join(resp.Header.Values("Vary"), ","), "Origin") {
+		t.Fatalf("missing Vary: Origin (%v)", resp.Header.Values("Vary"))
+	}
+	// Second allowed origin (playos.dev) for the session-aware Store link.
+	resp = get("/auth/session", "https://playos.dev")
+	if resp.Header.Get("Access-Control-Allow-Origin") != "https://playos.dev" {
+		t.Fatalf("playos.dev ACAO=%q", resp.Header.Get("Access-Control-Allow-Origin"))
+	}
+	// Disallowed origin gets no CORS grant (not even wildcard).
+	resp = get("/auth/session", "https://evil.test")
+	if resp.Header.Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("disallowed origin got ACAO=%q", resp.Header.Get("Access-Control-Allow-Origin"))
+	}
+	if !strings.Contains(strings.Join(resp.Header.Values("Vary"), ","), "Origin") {
+		t.Fatalf("disallowed origin missing Vary: Origin")
+	}
+	// No Origin header -> no CORS grant.
+	resp = get("/auth/session", "")
+	if resp.Header.Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("no-origin request got ACAO")
+	}
+	// Preflight.
+	req, _ := http.NewRequest(http.MethodOptions, ts.URL+"/auth/session", nil)
+	req.Header.Set("Origin", "https://store.playos.dev")
+	req.Header.Set("Access-Control-Request-Method", "GET")
+	pResp, err := noRedirect.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pResp.Body.Close()
+	if pResp.StatusCode != http.StatusNoContent ||
+		pResp.Header.Get("Access-Control-Allow-Origin") != "https://store.playos.dev" ||
+		pResp.Header.Get("Access-Control-Allow-Credentials") != "true" ||
+		!strings.Contains(pResp.Header.Get("Access-Control-Allow-Methods"), "GET") {
+		t.Fatalf("preflight status=%d headers=%v", pResp.StatusCode, pResp.Header)
+	}
+	// Logout carries CORS headers for the portal and redirects.
+	resp = get("/auth/logout", "https://store.playos.dev")
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("logout status=%d", resp.StatusCode)
+	}
+	if resp.Header.Get("Access-Control-Allow-Origin") != "https://store.playos.dev" ||
+		resp.Header.Get("Access-Control-Allow-Credentials") != "true" {
+		t.Fatalf("logout CORS headers missing: %v", resp.Header)
+	}
+	// Unrelated endpoints do not gain CORS headers from this setting.
+	resp = get("/healthz", "https://store.playos.dev")
+	if resp.Header.Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("healthz unexpectedly got CORS header")
+	}
+}
+
+func TestLoginReturnsToAllowedAbsoluteOrigin(t *testing.T) {
+	_, m, ts := newTestServerWith(t, func(c *Config) {
+		c.AllowedNextOrigins = []string{"https://store.playos.dev"}
+	})
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	nextURL := "https://store.playos.dev/app/com.example.demo"
+	resp, err := noRedirect.Get(ts.URL + "/auth/login?next=" + url.QueryEscape(nextURL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("login status=%d", resp.StatusCode)
+	}
+	loc, _ := url.Parse(resp.Header.Get("Location"))
+	q := loc.Query()
+	m.mu.Lock()
+	m.challenge = q.Get("code_challenge")
+	m.nonce = q.Get("nonce")
+	m.mu.Unlock()
+	var stateCookie *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == stateCookieName {
+			stateCookie = c
+		}
+	}
+	if stateCookie == nil {
+		t.Fatal("missing state cookie")
+	}
+	req, _ := http.NewRequest("GET", ts.URL+"/auth/callback?code=test-code&state="+url.QueryEscape(q.Get("state")), nil)
+	req.AddCookie(stateCookie)
+	cbResp, err := noRedirect.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cbResp.Body.Close()
+	if cbResp.StatusCode != http.StatusFound {
+		t.Fatalf("callback status=%d", cbResp.StatusCode)
+	}
+	if got := cbResp.Header.Get("Location"); got != nextURL {
+		t.Fatalf("callback redirect = %q, want %q", got, nextURL)
+	}
+	// A callback whose signed state carries a non-allowlisted absolute URL is
+	// rejected to "/" by the callback-side check.
+	altered, _, _ := newTestServerWith(t, func(c *Config) {
+		c.AllowedNextOrigins = []string{"https://store.playos.dev"}
+	})
+	if got := altered.allowedNext("https://evil.test/" + nextURL); got != "/" {
+		t.Fatalf("callback accepted unlisted next: %q", got)
 	}
 }

@@ -104,6 +104,8 @@ PLAYOS_TICKET_ISSUER=$ORIGIN
 PLAYOS_TICKET_KEYS='{"k1":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
 PLAYOS_TICKET_ACTIVE_KID=k1
 PLAYOS_WEB_SESSION_KEY=$web_session_key
+PLAYOS_WEB_ALLOWED_NEXT_ORIGINS=https://store.lvh.me:$HTTPS_PORT
+PLAYOS_WEB_CORS_ORIGINS=https://store.lvh.me:$HTTPS_PORT
 PLAYOS_MARKETPLACE_DB_PASSWORD=local-public-marketplace-password
 PLAYOS_MARKETPLACE_STORE_KEY_PATH=$TMP/store-key.sec
 PLAYOS_MARKETPLACE_PUBLIC_BASE_URL=https://store.lvh.me:$HTTPS_PORT
@@ -206,7 +208,7 @@ SMOKE_CACERT="$TMP/caddy-root.crt" \
 grep -E '^ok |marketplace smoke OK' "$TMP/marketplace-smoke.log"
 
 echo "== BFF login/session + activate/register page checks =="
-SSL_CERT_FILE="$TMP/caddy-root.crt" ORIGIN="$ORIGIN" \
+SSL_CERT_FILE="$TMP/caddy-root.crt" ORIGIN="$ORIGIN" HTTPS_PORT="$HTTPS_PORT" \
     python3 - "$TMP" <<'PY'
 import html
 import http.cookiejar
@@ -218,6 +220,7 @@ import urllib.parse
 import urllib.request
 
 origin = os.environ["ORIGIN"]
+store_origin = "https://store.lvh.me:" + os.environ["HTTPS_PORT"]
 jar = http.cookiejar.CookieJar()
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), urllib.request.HTTPSHandler())
 
@@ -260,6 +263,29 @@ data = json.loads(body)
 assert data.get("enabled") is True, data
 assert data.get("authenticated") is True, data
 print("ok   BFF login + /auth/session authenticated:", data.get("username"))
+
+# S133: the store portal is served on the marketplace host and reads the session
+# cross-origin with exact-origin credentialed CORS.
+req = urllib.request.Request(store_origin + "/")
+with urllib.request.urlopen(req, timeout=25) as r:
+    portal = r.read().decode(errors="replace")
+    assert r.status == 200 and "PlayOS Store" in portal and "assets/portal.js" in portal, portal[:300]
+print("ok   Store portal / serves the PlayOS Store front page")
+
+req = urllib.request.Request(origin + "/auth/session")
+req.add_header("Origin", store_origin)
+with opener.open(req, timeout=15) as r:
+    assert r.headers.get("Access-Control-Allow-Origin") == store_origin, r.headers
+    assert r.headers.get("Access-Control-Allow-Credentials") == "true", r.headers
+    sess = json.loads(r.read().decode())
+    assert sess.get("authenticated") is True, sess
+print("ok   /auth/session allows the store origin with credentials (authenticated)")
+
+req = urllib.request.Request(origin + "/auth/session")
+req.add_header("Origin", "https://evil.invalid")
+with opener.open(req, timeout=15) as r:
+    assert r.headers.get("Access-Control-Allow-Origin") is None, r.headers
+print("ok   /auth/session rejects an unlisted CORS origin")
 
 # With a session, /activate?user_code=... redirects to Keycloak's device page.
 try:

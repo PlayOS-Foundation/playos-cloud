@@ -247,6 +247,8 @@ services:
       PLAYOS_WEB_DEVICE_VERIFY_URL: ${KC_HOSTNAME}/realms/${REALM_NAME:-playos}/device
       PLAYOS_WEB_SITE_DIR: /srv/site
       PLAYOS_WEB_SESSION_KEY: ${PLAYOS_WEB_SESSION_KEY:-}
+      PLAYOS_WEB_ALLOWED_NEXT_ORIGINS: ${PLAYOS_WEB_ALLOWED_NEXT_ORIGINS:-}
+      PLAYOS_WEB_CORS_ORIGINS: ${PLAYOS_WEB_CORS_ORIGINS:-}
     volumes:
       - ${PLAYOS_FOUNDATION_SITE_DIR:-../../playos-foundation/site}:/srv/site:ro
     expose:

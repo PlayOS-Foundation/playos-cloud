@@ -58,6 +58,10 @@ PostgreSQL, object storage (MinIO/S3-compatible), Redis, an auth server
   public deployment path is a single Hetzner Cloud VPS: `identity/deploy/hetzner-cloud-init.yaml`,
   `scripts/backup-postgres.sh`, and `docs/identity-vps-deploy.md`. The custom Keycloak login
   theme (`playos`, OpenXMB shell palette/typography) lives in `identity/keycloak/themes/playos`
+  (Sprint 133 adds the Store portal sign-in seam: `PLAYOS_WEB_ALLOWED_NEXT_ORIGINS` +
+  `PLAYOS_WEB_CORS_ORIGINS` env-gated allowlists in `internal/web/server.go`, exact-origin
+  credentialed CORS on `/auth/session` + `/auth/logout`, and the `store.playos.dev` portal
+  route handles in `identity/proxy/Caddyfile`).
   and is selected by the realm's `loginTheme`. Sprint 109 adds the cloud-service scaffold
   (`internal/cloudsvc` ticket verifier/JWKS cache, tenant middleware, rate limiter, JSON
   helpers, migrations, health/probe), `identity/scripts/init-cloud-db.sh`, the generic

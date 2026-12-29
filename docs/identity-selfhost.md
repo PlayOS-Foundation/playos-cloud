@@ -264,6 +264,20 @@ proxies `/admin/*` for the LAN rehearsal. For the LAN rehearsal, set
 realm render (e.g. `PLAYOS_WEB_ORIGIN=https://playos.lan:8443`), then apply the realm so
 `playos-web` redirect URIs match.
 
+### Cross-origin sign-in for the Store portal (Sprint 133)
+
+The BFF exposes two env-gated allowlists (both default empty = same-origin only):
+
+| Variable | Meaning |
+|---|---|
+| `PLAYOS_WEB_ALLOWED_NEXT_ORIGINS` | Comma-separated absolute origins (`scheme://host`) accepted as `?next=` targets on `/auth/login` and `/auth/register`; relative paths work as before. Unlisted origins fall back to `/`. |
+| `PLAYOS_WEB_CORS_ORIGINS` | Comma-separated absolute origins allowed credentialed CORS on `/auth/session` and `/auth/logout` (`POST`/`GET`/`OPTIONS`); exact origin echo + `Vary: Origin`, never a wildcard. |
+
+Public deployment values: `PLAYOS_WEB_ALLOWED_NEXT_ORIGINS=https://store.playos.dev` and
+`PLAYOS_WEB_CORS_ORIGINS=https://store.playos.dev,https://playos.dev`. Malformed origins
+fail BFF startup. The portal and the Foundation `Store` link use these to keep one
+PlayOSUniverse session across `playos.dev` ↔ `store.playos.dev` ↔ `auth.playos.dev`.
+
 ## Public deployment (Sprint 103 — auth.playos.dev)
 
 The public identity origin is a single HTTPS hostname, `https://auth.playos.dev/`

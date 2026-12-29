@@ -15,6 +15,16 @@ import (
 	"github.com/PlayOS-Foundation/playos-cloud/internal/web"
 )
 
+func splitCSV(raw string) []string {
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		if v := strings.TrimSpace(part); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 func envOr(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -59,18 +69,20 @@ func main() {
 	}
 
 	srv, err := web.New(web.Config{
-		Issuer:          issuer,
-		ClientID:        envOr("PLAYOS_WEB_CLIENT_ID", "playos-web"),
-		RedirectURL:     redirect,
-		AuthURL:         os.Getenv("PLAYOS_WEB_AUTH_URL"),
-		TokenURL:        os.Getenv("PLAYOS_WEB_TOKEN_URL"),
-		JWKSURL:         os.Getenv("PLAYOS_WEB_JWKS_URL"),
-		LogoutURL:       os.Getenv("PLAYOS_WEB_LOGOUT_URL"),
-		DeviceVerifyURL: os.Getenv("PLAYOS_WEB_DEVICE_VERIFY_URL"),
-		SiteDir:         siteDir,
-		SessionKey:      key,
-		SessionTTL:      ttl,
-		SecureCookies:   secure,
+		Issuer:             issuer,
+		ClientID:           envOr("PLAYOS_WEB_CLIENT_ID", "playos-web"),
+		RedirectURL:        redirect,
+		AuthURL:            os.Getenv("PLAYOS_WEB_AUTH_URL"),
+		TokenURL:           os.Getenv("PLAYOS_WEB_TOKEN_URL"),
+		JWKSURL:            os.Getenv("PLAYOS_WEB_JWKS_URL"),
+		LogoutURL:          os.Getenv("PLAYOS_WEB_LOGOUT_URL"),
+		DeviceVerifyURL:    os.Getenv("PLAYOS_WEB_DEVICE_VERIFY_URL"),
+		SiteDir:            siteDir,
+		SessionKey:         key,
+		SessionTTL:         ttl,
+		SecureCookies:      secure,
+		AllowedNextOrigins: splitCSV(os.Getenv("PLAYOS_WEB_ALLOWED_NEXT_ORIGINS")),
+		CORSOrigins:        splitCSV(os.Getenv("PLAYOS_WEB_CORS_ORIGINS")),
 	})
 	if err != nil {
 		log.Fatalf("web: %v", err)

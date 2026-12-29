@@ -45,8 +45,14 @@ type Config struct {
 	SessionKey      []byte
 	SessionTTL      time.Duration
 	SecureCookies   bool
-	Now             func() time.Time
-	HTTPClient      *http.Client
+	// AllowedNextOrigins lists absolute origins (scheme://host) that /auth/login
+	// and /auth/register may return to via ?next=; relative paths always work.
+	AllowedNextOrigins []string
+	// CORSOrigins lists origins allowed to read /auth/session and /auth/logout
+	// cross-origin with credentials (e.g. https://store.playos.dev).
+	CORSOrigins []string
+	Now         func() time.Time
+	HTTPClient  *http.Client
 }
 
 type session struct {
@@ -115,6 +121,16 @@ func New(cfg Config) (*Server, error) {
 		}
 		cfg.SessionKey = key
 	}
+	allowedNext, err := normalizeOrigins(cfg.AllowedNextOrigins)
+	if err != nil {
+		return nil, err
+	}
+	corsOrigins, err := normalizeOrigins(cfg.CORSOrigins)
+	if err != nil {
+		return nil, err
+	}
+	cfg.AllowedNextOrigins = allowedNext
+	cfg.CORSOrigins = corsOrigins
 	s := &Server{
 		cfg:       cfg,
 		mux:       http.NewServeMux(),
@@ -141,7 +157,87 @@ func New(cfg Config) (*Server, error) {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/auth/session" || r.URL.Path == "/auth/logout" {
+		s.applyCORS(w, r)
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
 	s.mux.ServeHTTP(w, r)
+}
+
+func normalizeOrigins(raw []string) ([]string, error) {
+	seen := make(map[string]bool, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		value := strings.TrimSpace(entry)
+		if value == "" {
+			continue
+		}
+		u, err := url.Parse(value)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" ||
+			u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+			return nil, fmt.Errorf("web: invalid allowed origin %q", entry)
+		}
+		origin := strings.ToLower(u.Scheme + "://" + u.Host)
+		if !seen[origin] {
+			seen[origin] = true
+			out = append(out, origin)
+		}
+	}
+	return out, nil
+}
+
+// applyCORS sets exact-origin credentialed CORS headers for allowlisted origins
+// on the endpoints the store portal reads cross-origin. Vary: Origin is always
+// set so caches do not serve one origin's response to another.
+func (s *Server) applyCORS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Add("Vary", "Origin")
+	origin := strings.TrimRight(strings.TrimSpace(r.Header.Get("Origin")), "/")
+	if origin == "" {
+		return
+	}
+	for _, allowed := range s.cfg.CORSOrigins {
+		if strings.ToLower(origin) != allowed {
+			continue
+		}
+		w.Header().Set("Access-Control-Allow-Origin", allowed)
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+		if r.Method == http.MethodOptions {
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Accept")
+			w.Header().Set("Access-Control-Max-Age", "600")
+		}
+		return
+	}
+}
+
+// allowedNext returns the redirect target for an auth flow: relative paths are
+// allowed as before, and absolute URLs are allowed only when their origin is
+// in AllowedNextOrigins.
+func (s *Server) allowedNext(raw string) string {
+	if raw == "" || strings.TrimSpace(raw) != raw || strings.ContainsAny(raw, "\r\n\\") {
+		return "/"
+	}
+	if strings.HasPrefix(raw, "/") {
+		if strings.HasPrefix(raw, "//") {
+			return "/"
+		}
+		return raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || u.Host == "" || u.Fragment != "" ||
+		(u.Scheme != "https" && u.Scheme != "http") {
+		return "/"
+	}
+	origin := strings.ToLower(u.Scheme + "://" + u.Host)
+	for _, allowed := range s.cfg.AllowedNextOrigins {
+		if origin == allowed {
+			return raw
+		}
+	}
+	return "/"
 }
 
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
@@ -174,7 +270,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) beginAuth(w http.ResponseWriter, r *http.Request, register bool) {
-	next := cleanNext(r.URL.Query().Get("next"))
+	next := s.allowedNext(r.URL.Query().Get("next"))
 	state := randToken(24)
 	verifier := randToken(32)
 	nonce := randToken(24)
@@ -279,7 +375,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	s.sessions[sid] = sess
 	s.mu.Unlock()
 	s.setSessionCookie(w, sid)
-	target := cleanNext(payload.Next)
+	target := s.allowedNext(payload.Next)
 	http.Redirect(w, r, target, http.StatusFound)
 }
 
