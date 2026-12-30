@@ -17,6 +17,7 @@ import (
 
 	"github.com/PlayOS-Foundation/playos-cloud/internal/accounts"
 	"github.com/PlayOS-Foundation/playos-cloud/internal/auth"
+	"github.com/PlayOS-Foundation/playos-cloud/internal/publisher"
 	"github.com/PlayOS-Foundation/playos-cloud/internal/registration"
 	"github.com/PlayOS-Foundation/playos-cloud/internal/tickets"
 )
@@ -91,14 +92,16 @@ func (l *registerLimiter) allow(key string, now time.Time) bool {
 }
 
 type Server struct {
-	store      accounts.Store
-	validator  TokenValidator
-	signer     *tickets.Signer
-	issuer     string
-	mux        *http.ServeMux
-	now        func() time.Time
-	registrar  Registrar
-	regLimiter *registerLimiter
+	store       accounts.Store
+	validator   TokenValidator
+	signer      *tickets.Signer
+	issuer      string
+	mux         *http.ServeMux
+	now         func() time.Time
+	registrar   Registrar
+	regLimiter  *registerLimiter
+	publisher   publisher.Store
+	roleGranter publisher.RoleGranter
 }
 
 var nameRe = regexp.MustCompile(`^[a-z0-9._-]{1,64}$`)
@@ -117,6 +120,11 @@ func NewServer(store accounts.Store, validator TokenValidator, signer *tickets.S
 	s.mux.HandleFunc("GET /api/v1/account", s.handleAccount)
 	s.mux.HandleFunc("POST /api/v1/tickets", s.handleTickets)
 	s.mux.HandleFunc("POST /api/v1/accounts", s.handleCreateAccount)
+	s.mux.HandleFunc("GET /api/v1/publisher/application", s.handlePublisherApplicationGet)
+	s.mux.HandleFunc("POST /api/v1/publisher/applications", s.handlePublisherApplicationCreate)
+	s.mux.HandleFunc("GET /api/v1/publisher/applications", s.handlePublisherApplicationList)
+	s.mux.HandleFunc("POST /api/v1/publisher/applications/{id}/approve", s.handlePublisherApplicationApprove)
+	s.mux.HandleFunc("POST /api/v1/publisher/applications/{id}/reject", s.handlePublisherApplicationReject)
 	return s
 }
 

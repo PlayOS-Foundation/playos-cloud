@@ -100,7 +100,7 @@ ACME_EMAIL=<real ACME mailbox>
 PLAYOS_TICKET_ISSUER=https://auth.playos.dev
 PLAYOS_TENANTS="playos=https://auth.playos.dev/realms/playos|http://keycloak:8080/realms/playos/protocol/openid-connect/certs"
 PLAYOS_TICKET_ACTIVE_KID=k1
-PLAYOS_ALLOWED_CLIENTS=playos-device
+PLAYOS_ALLOWED_CLIENTS=playos-device,playos-web,playos-cli
 PLAYOS_REGISTER_RATE_LIMIT=20
 KEYCLOAK_BIND=127.0.0.1
 KEYCLOAK_PORT=8080
@@ -393,6 +393,31 @@ curl -sS -D - -o /dev/null -H 'Origin: https://store.playos.dev' https://auth.pl
   | grep -iE '^(access-control-allow-origin|access-control-allow-credentials|vary):'
 curl -sS -D - -o /dev/null -H 'Origin: https://evil.invalid' https://auth.playos.dev/auth/session | grep -i '^access-control' || echo 'ok: no CORS for unlisted origin'
 ```
+
+## 8c. Publisher self-service and release channels (Sprint 126)
+
+User-preserving update on a live deployment (never `FORCE_REALM_IMPORT`):
+
+1. Back up: `./scripts/backup-postgres.sh`.
+2. `git pull --ff-only` in `/opt/playos-cloud`, `/opt/playos-marketplace` and
+   `/opt/playos-foundation`.
+3. In `identity/.env`, set
+   `PLAYOS_ALLOWED_CLIENTS=playos-device,playos-web,playos-cli` and
+   `PLAYOS_MARKETPLACE_CLIENTS=playos-web,playos-publisher,playos-cli`.
+4. `./scripts/apply-secrets.sh` — injects existing secrets, extends the
+   `playos-accountd` realm-management roles with `view-realm`, and creates the
+   public `playos-cli` device-grant client from the rendered template when absent.
+5. `docker compose --env-file versions.lock --env-file .env up -d --build accountd web marketplaced`
+   (migrations run on startup; `web` serves `publish.html` from the Foundation site).
+6. Verify: `./scripts/public-smoke.sh https://auth.playos.dev`,
+   `./scripts/marketplace-smoke.sh https://store.playos.dev`,
+   `./scripts/security-audit.sh`, and `./scripts/check-drift.sh`.
+
+Publisher approval grants the Keycloak `publisher` realm role through `accountd`;
+`playos auth login` uses `playos-cli` (device grant) and caches tokens at
+`$XDG_CONFIG_HOME/playos/auth.json` or `~/.config/playos/auth.json` (mode 0600).
+Channel catalogs live at `/api/v1/marketplace/catalog.json?channel=beta|dev`; the
+official catalog stays prod-only.
 
 ## 9. Wire the ROG Ally
 

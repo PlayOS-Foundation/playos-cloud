@@ -64,6 +64,9 @@ if [ "$STATIC_MODE" = "1" ]; then
     grep -q 'PLAYOS_WEB_ALLOWED_NEXT_ORIGINS' "$compose_file" && grep -q 'PLAYOS_WEB_CORS_ORIGINS' "$compose_file" \
         && ok "Compose has S133 BFF next-origin/CORS env wiring" \
         || bad "Compose missing S133 BFF next-origin/CORS env wiring"
+    grep -q 'playos-cli' "$compose_file" && grep -q 'PLAYOS_WEB_ACCOUNTD_URL' "$compose_file" \
+        && ok "Compose has S126 playos-cli client / publisher proxy env wiring" \
+        || bad "Compose missing S126 playos-cli client / publisher proxy env wiring"
     for needle in 'no-new-privileges:true' 'cap_drop' 'read_only: true' 'mem_limit' 'pids_limit' 'x-logging:'; do
         grep -qF -- "$needle" "$compose_file" && ok "Compose contains $needle" || bad "Compose missing $needle"
     done
@@ -328,7 +331,7 @@ else
     if [ "$smtp_expected" = false ]; then
         warn "SMTP not configured: email verification + password reset disabled (operator action)"
     fi
-    for cid in playos-web playos-device playos-accountd; do
+    for cid in playos-web playos-device playos-accountd playos-cli; do
         c="$(api_p GET "/clients?clientId=$cid" 2>/dev/null | jq -r '.[0].clientId // empty' 2>/dev/null || true)"
         [ "$c" = "$cid" ] && ok "client '$cid' present" || bad "client '$cid' missing"
     done
@@ -382,6 +385,10 @@ if command -v curl >/dev/null 2>&1; then
     else
         bad "marketplace store metadata missing/invalid"
     fi
+    beta_code="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$STORE_ORIGIN/api/v1/marketplace/catalog.json?channel=beta" 2>/dev/null || echo 000)"
+    if [ "$beta_code" = "200" ]; then ok "marketplace channel catalog ?channel=beta -> 200"; else bad "marketplace channel catalog -> HTTP $beta_code"; fi
+    audit_code="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$STORE_ORIGIN/api/v1/marketplace/admin/audit" 2>/dev/null || echo 000)"
+    if [ "$audit_code" = "401" ]; then ok "marketplace admin audit requires auth (401)"; else bad "marketplace admin audit -> HTTP $audit_code (expected 401)"; fi
     store_cat="$(curl -sS --max-time 15 "$STORE_ORIGIN/api/v1/marketplace/catalog.json" 2>/dev/null || true)"
     if jq -e '.catalog_version == 1 and .store_id == "official" and (.signature | type == "string" and length > 0)' >/dev/null 2>&1 <<<"$store_cat"; then
         ok "marketplace catalog signed and valid ($(jq -r '.items | length' <<<"$store_cat") item(s))"

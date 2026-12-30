@@ -21,13 +21,30 @@ type rsaKey struct {
 }
 
 type idClaims struct {
-	Sub               string `json:"sub"`
-	Email             string `json:"email"`
-	PreferredUsername string `json:"preferred_username"`
-	Issuer            string `json:"iss"`
-	Audience          any    `json:"aud"`
-	Nonce             string `json:"nonce"`
-	Exp               int64  `json:"exp"`
+	Sub               string   `json:"sub"`
+	Email             string   `json:"email"`
+	PreferredUsername string   `json:"preferred_username"`
+	Issuer            string   `json:"iss"`
+	Audience          any      `json:"aud"`
+	Nonce             string   `json:"nonce"`
+	Exp               int64    `json:"exp"`
+	Roles             []string `json:"roles"`
+	RealmAccess       struct {
+		Roles []string `json:"roles"`
+	} `json:"realm_access"`
+}
+
+// rolesFromClaims merges top-level `roles` and `realm_access.roles`, deduped.
+func rolesFromClaims(c idClaims) []string {
+	seen := make(map[string]bool)
+	out := make([]string, 0)
+	for _, r := range append(append([]string{}, c.Roles...), c.RealmAccess.Roles...) {
+		if r != "" && !seen[r] {
+			seen[r] = true
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 type jwksDoc struct {

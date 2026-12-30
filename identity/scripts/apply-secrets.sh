@@ -74,7 +74,30 @@ apply_accountd() {
         return 1
     fi
 
-    # Least-privilege service account: manage-users + view-users on realm-management.
+    # Keycloak 26.8 requires the kc-admin-api client scope (admin-audience
+    # mapper) on service-account clients that call the Admin REST API.
+    local admin_scope_id client_scopes
+    admin_scope_id="$(kc_probe GET "/admin/realms/$REALM_NAME/client-scopes" \
+        --fail --max-time 15 -H "Authorization: Bearer $token" | jq -r '.[] | select(.name=="kc-admin-api") | .id' | head -1)"
+    if [ -z "$admin_scope_id" ]; then
+        echo "error: kc-admin-api client scope not found in realm '$REALM_NAME'" >&2
+        return 1
+    fi
+    client_scopes="$(kc_probe GET "/admin/realms/$REALM_NAME/clients/$client_id/default-client-scopes" \
+        --fail --max-time 15 -H "Authorization: Bearer $token" | jq -r '.[].name')"
+    if ! grep -qx 'kc-admin-api' <<<"$client_scopes"; then
+        status="$(kc_probe PUT "/admin/realms/$REALM_NAME/clients/$client_id/default-client-scopes/$admin_scope_id" \
+            -o /dev/null -w '%{http_code}' --max-time 15 \
+            -H "Authorization: Bearer $token")"
+        if [ "$status" != "204" ] && [ "$status" != "200" ]; then
+            echo "error: failed to add kc-admin-api scope to playos-accountd (HTTP $status)" >&2
+            return 1
+        fi
+        echo "service account 'playos-accountd': kc-admin-api default client scope added"
+    fi
+
+    # Least-privilege service account: manage-users + view-users + view-realm
+    # (view-realm lets it resolve the publisher realm role for Sprint 126 grants).
     local sa_user rm_client rm_id roles status_roles
     sa_user="$(kc_probe GET "/admin/realms/$REALM_NAME/clients/$client_id/service-account-user" \
         --fail --max-time 15 -H "Authorization: Bearer $token" | jq -r '.id // empty')"
@@ -94,7 +117,7 @@ apply_accountd() {
     fi
     roles="["
     local role rep sep=""
-    for role in manage-users view-users; do
+    for role in manage-users view-users view-realm; do
         rep="$(kc_probe GET "/admin/realms/$REALM_NAME/clients/$rm_id/roles/$role" \
             --fail --max-time 15 -H "Authorization: Bearer $token")"
         roles="${roles}${sep}${rep}"
@@ -109,7 +132,7 @@ apply_accountd() {
         echo "error: failed to map playos-accountd roles (HTTP $status_roles)" >&2
         return 1
     fi
-    echo "service account 'playos-accountd': secret injected, roles manage-users + view-users"
+    echo "service account 'playos-accountd': secret injected, roles manage-users + view-users + view-realm"
 }
 
 apply_publisher() {
@@ -230,8 +253,36 @@ apply_smtp() {
     fi
 }
 
+apply_cli() {
+    local client_id
+    client_id="$(kc_probe GET "/admin/realms/$REALM_NAME/clients?clientId=playos-cli" \
+        --fail --max-time 15 -H "Authorization: Bearer $token" | jq -r '.[0].id // empty')"
+    if [ -n "$client_id" ]; then
+        echo "client 'playos-cli': present"
+        return 0
+    fi
+    local rendered repr status
+    rendered="$(mktemp)"
+    "$SCRIPT_DIR/render-realm.sh" "$rendered" >/dev/null
+    repr="$(jq -c '.clients[] | select(.clientId=="playos-cli")' "$rendered")"
+    rm -f "$rendered"
+    if [ -z "$repr" ] || [ "$repr" = "null" ]; then
+        echo "error: playos-cli client missing from rendered realm template" >&2
+        return 1
+    fi
+    status="$(kc_probe POST "/admin/realms/$REALM_NAME/clients" -o /dev/null -w '%{http_code}' --max-time 15 \
+        -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+        --data-binary @- <<<"$repr")"
+    if [ "$status" != "201" ] && [ "$status" != "204" ]; then
+        echo "error: failed to create playos-cli client (HTTP $status)" >&2
+        return 1
+    fi
+    echo "client 'playos-cli': created from template (public device grant)"
+}
+
 apply_provider google "$GOOGLE_CLIENT_ID" "$GOOGLE_CLIENT_SECRET"
 apply_provider github "$GITHUB_CLIENT_ID" "$GITHUB_CLIENT_SECRET"
 apply_accountd
 apply_publisher
+apply_cli
 apply_smtp

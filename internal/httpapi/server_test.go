@@ -57,7 +57,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &tenancy.Config{Tenants: tenants, ByIssuer: byIssuer, AllowedClients: map[string]bool{"playos-device": true}}
+	cfg := &tenancy.Config{Tenants: tenants, ByIssuer: byIssuer, AllowedClients: map[string]bool{"playos-device": true, "playos-web": true, "playos-cli": true}}
 	seed := make([]byte, 32)
 	for i := range seed {
 		seed[i] = byte(i + 1)
@@ -141,7 +141,7 @@ func TestAccountRejectsBadTenantAndClient(t *testing.T) {
 		t.Fatalf("tenant mismatch accepted: %d", rec.Code)
 	}
 	claims = f.validClaims()
-	claims["azp"] = "playos-web"
+	claims["azp"] = "unlisted-client"
 	if rec := do(f.server, "GET", "/api/v1/account", f.token(t, claims), ""); rec.Code != 401 {
 		t.Fatalf("client not allowed accepted: %d", rec.Code)
 	}

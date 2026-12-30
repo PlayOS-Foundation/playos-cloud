@@ -17,6 +17,7 @@ import (
 	"github.com/PlayOS-Foundation/playos-cloud/internal/accounts"
 	"github.com/PlayOS-Foundation/playos-cloud/internal/auth"
 	"github.com/PlayOS-Foundation/playos-cloud/internal/httpapi"
+	"github.com/PlayOS-Foundation/playos-cloud/internal/publisher"
 	"github.com/PlayOS-Foundation/playos-cloud/internal/registration"
 	"github.com/PlayOS-Foundation/playos-cloud/internal/tenancy"
 	"github.com/PlayOS-Foundation/playos-cloud/internal/tickets"
@@ -100,13 +101,21 @@ func main() {
 	if raw := os.Getenv("PLAYOS_TRUST_FORWARDED"); raw != "" {
 		trustForwarded = raw == "1" || strings.EqualFold(raw, "true")
 	}
+	pubStore, perr := publisher.OpenPostgres(dsn)
+	if perr != nil {
+		log.Fatalf("accountd: publisher store: %v", perr)
+	}
+	defer pubStore.Close()
+	var granter publisher.RoleGranter
 	if adminURL != "" && adminSecret != "" {
 		reg := registration.NewService(adminURL, adminClientID, adminSecret, realm)
 		api.SetRegistrar(reg, rateLimit, trustForwarded)
-		log.Printf("accountd: account creation enabled for tenant %s (realm %s)", defaultTenant, realm)
+		granter = reg
+		log.Printf("accountd: account creation + publisher role grants enabled for tenant %s (realm %s)", defaultTenant, realm)
 	} else {
-		log.Printf("accountd: account creation disabled (KEYCLOAK_ADMIN_URL/KEYCLOAK_ADMIN_CLIENT_SECRET unset)")
+		log.Printf("accountd: account creation/publisher roles disabled (KEYCLOAK_ADMIN_URL/KEYCLOAK_ADMIN_CLIENT_SECRET unset)")
 	}
+	api.SetPublisher(pubStore, granter)
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           api,

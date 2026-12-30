@@ -6,6 +6,7 @@ Covers:
 - playos-web authorization code + PKCE S256 (positive and negative cases)
 - playos-device OAuth 2.0 device authorization grant (interval/expires_in/claims)
 - playos-device password grant compatibility for Sprint 25
+- playos-cli public device-grant client + claims (Sprint 126)
 - required claims in both ID and access tokens for both clients
 - role separation (player vs admin, default role for new users)
 - social IdP configuration and trustEmail=false
@@ -675,6 +676,90 @@ class DeviceGrantTests(unittest.TestCase):
         )
 
 
+class PlayOsCliClientTests(unittest.TestCase):
+    """Sprint 126: public playos-cli device-grant client for SDK publishing."""
+
+    def test_cli_client_configuration(self):
+        status, clients = ADMIN.api("GET", "/clients?clientId=playos-cli")
+        self.assertEqual(status, 200)
+        self.assertTrue(clients, "playos-cli client missing")
+        client = clients[0]
+        self.assertTrue(client.get("publicClient"), "playos-cli must be public")
+        self.assertFalse(client.get("standardFlowEnabled", True))
+        self.assertFalse(client.get("directAccessGrantsEnabled", True))
+        self.assertFalse(client.get("serviceAccountsEnabled", True))
+        attrs = client.get("attributes") or {}
+        self.assertIn(str(attrs.get("oauth2.device.authorization.grant.enabled", "")).lower(), ("true",))
+        self.assertFalse(client.get("redirectUris") or [], "playos-cli must not have redirect URIs")
+        self.assertFalse(client.get("webOrigins") or [], "playos-cli must not have web origins")
+        names = {m.get("name") for m in client.get("protocolMappers", [])}
+        for required in ("preferred username", "email", "email verified", "tenant", "realm roles"):
+            self.assertIn(required, names, f"playos-cli mapper missing: {required}")
+
+    def test_cli_device_grant_flow_and_claims(self):
+        discovery = discover()
+        status, start = json_request(
+            "POST",
+            discovery["device_authorization_endpoint"],
+            data={"client_id": "playos-cli", "scope": "openid profile email"},
+            form=True,
+        )
+        self.assertEqual(status, 200, f"device start failed: {start}")
+        for key in ("device_code", "user_code", "verification_uri", "expires_in", "interval"):
+            self.assertIn(key, start)
+        verification_url = start.get("verification_uri_complete") or (
+            start["verification_uri"] + "?user_code=" + start["user_code"]
+        )
+        final_url, page, opener = browser_login(verification_url, PLAYER_USER, PLAYER_PASS)
+        action = _form_action(page, marker='name="accept"')
+        if action:
+            action = urllib.parse.urljoin(final_url, action)
+            fields = _form_fields(page)
+            fields["accept"] = "Yes"
+            req = urllib.request.Request(
+                action,
+                data=urllib.parse.urlencode(fields).encode(),
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+            _, final_url, page = _open(opener, req)
+
+        tokens = None
+        for _ in range(10):
+            status, body = json_request(
+                "POST",
+                discovery["token_endpoint"],
+                data={
+                    "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+                    "client_id": "playos-cli",
+                    "device_code": start["device_code"],
+                },
+                form=True,
+            )
+            if status == 200:
+                tokens = body
+                break
+            self.assertIn(body.get("error"), ("authorization_pending", "slow_down"), body)
+            time.sleep(1)
+        self.assertIsNotNone(tokens, "playos-cli device grant did not complete")
+        self.assertIn("access_token", tokens)
+        self.assertIn("id_token", tokens)
+        self.assertIn("refresh_token", tokens)
+        assert_claims(
+            self,
+            tokens["access_token"],
+            PLAYER_USER,
+            expected_roles=["player"],
+            forbidden_roles=["admin", "publisher"],
+        )
+        assert_claims(
+            self,
+            tokens["id_token"],
+            PLAYER_USER,
+            expected_roles=["player"],
+            forbidden_roles=["admin", "publisher"],
+        )
+
+
 class RoleTests(unittest.TestCase):
     def test_admin_role_distinguished_from_player(self):
         status, tokens = password_grant(ADMIN_USER_S27, ADMIN_PASS_S27)
@@ -730,7 +815,12 @@ class RegistrationClientTests(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         names = {r["name"] for r in mappings}
-        self.assertEqual(names, {"manage-users", "view-users"})
+        self.assertEqual(names, {"manage-users", "view-users", "view-realm"})
+        status, scopes = ADMIN.api("GET", f"/clients/{cid}/default-client-scopes")
+        self.assertEqual(status, 200, f"default client scopes: {scopes}")
+        scope_names = {s["name"] for s in (scopes or [])}
+        self.assertIn("kc-admin-api", scope_names,
+                      "playos-accountd needs kc-admin-api for Admin REST (Keycloak 26.8)")
         secret = os.environ.get("ACCOUNTD_CLIENT_SECRET", "")
         if secret:
             status, body = json_request(

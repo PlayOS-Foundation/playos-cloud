@@ -110,6 +110,24 @@ fi
 site_code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -o /dev/null -w '%{http_code}' "$ORIGIN/" 2>/dev/null || echo 000)"
 [ "$site_code" = "200" ] && ok "site / -> 200" || bad "site / -> HTTP $site_code"
 
+# Publisher onboarding page + accountd publisher API auth gate (Sprint 126).
+pub_body="$(mktemp)"
+pub_code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -o "$pub_body" -w '%{http_code}' "$ORIGIN/publisher" 2>/dev/null || echo 000)"
+if [ "$pub_code" = "200" ] && grep -q 'publisher-root' "$pub_body" && grep -q 'assets/publisher.js' "$pub_body"; then
+    ok "/publisher -> 200 (publisher onboarding page)"
+else
+    bad "/publisher returned HTTP $pub_code or is not the publisher page"
+fi
+rm -f "$pub_body"
+pub_api_body="$(mktemp)"
+pub_api_code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -o "$pub_api_body" -w '%{http_code}' "$ORIGIN/api/v1/publisher/application" 2>/dev/null || echo 000)"
+if [ "$pub_api_code" = "401" ] && grep -q 'unauthorized' "$pub_api_body"; then
+    ok "/api/v1/publisher/application requires auth (HTTP 401)"
+else
+    bad "/api/v1/publisher/application returned HTTP $pub_api_code (expected 401 unauthorized)"
+fi
+rm -f "$pub_api_body"
+
 # Leaderboards route is public but requires a game ticket (401 JSON without one).
 lb_body="$(mktemp)"
 lb_code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -o "$lb_body" -w '%{http_code}' \

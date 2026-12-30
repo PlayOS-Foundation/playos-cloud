@@ -45,6 +45,9 @@ type Config struct {
 	SessionKey      []byte
 	SessionTTL      time.Duration
 	SecureCookies   bool
+	// AccountdURL is the internal account service base URL used by the
+	// publisher application proxy (e.g. http://accountd:8080).
+	AccountdURL string
 	// AllowedNextOrigins lists absolute origins (scheme://host) that /auth/login
 	// and /auth/register may return to via ?next=; relative paths always work.
 	AllowedNextOrigins []string
@@ -56,12 +59,16 @@ type Config struct {
 }
 
 type session struct {
-	ID        string
-	Sub       string
-	Email     string
-	Username  string
-	IDToken   string
-	ExpiresAt time.Time
+	ID           string
+	Sub          string
+	Email        string
+	Username     string
+	IDToken      string
+	AccessToken  string
+	RefreshToken string
+	AccessExp    time.Time
+	Roles        []string
+	ExpiresAt    time.Time
 }
 
 type statePayload struct {
@@ -152,6 +159,13 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("/auth/logout", s.handleLogout)
 	s.mux.HandleFunc("/auth/session", s.handleSession)
 	s.mux.HandleFunc("/activate", s.handleActivate)
+	s.mux.HandleFunc("/publisher", s.handlePublisherPage)
+	s.mux.HandleFunc("/publisher/", s.handlePublisherPage)
+	s.mux.HandleFunc("GET /publisher/api/me", s.handlePublisherMe)
+	s.mux.HandleFunc("POST /publisher/api/apply", s.handlePublisherApply)
+	s.mux.HandleFunc("GET /publisher/api/admin/applications", s.handlePublisherAdminList)
+	s.mux.HandleFunc("POST /publisher/api/admin/applications/{id}/approve", s.handlePublisherAdminApprove)
+	s.mux.HandleFunc("POST /publisher/api/admin/applications/{id}/reject", s.handlePublisherAdminReject)
 	s.mux.HandleFunc("/", s.handleStatic)
 	return s, nil
 }
@@ -358,13 +372,21 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	sid := randToken(32)
 	now := s.cfg.Now()
+	accessExp := now.Add(5 * time.Minute)
+	if tok.ExpiresIn > 0 {
+		accessExp = now.Add(time.Duration(tok.ExpiresIn) * time.Second)
+	}
 	sess := &session{
-		ID:        sid,
-		Sub:       claims.Sub,
-		Email:     claims.Email,
-		Username:  claims.PreferredUsername,
-		IDToken:   tok.IDToken,
-		ExpiresAt: now.Add(s.cfg.SessionTTL),
+		ID:           sid,
+		Sub:          claims.Sub,
+		Email:        claims.Email,
+		Username:     claims.PreferredUsername,
+		IDToken:      tok.IDToken,
+		AccessToken:  tok.AccessToken,
+		RefreshToken: tok.RefreshToken,
+		AccessExp:    accessExp,
+		Roles:        rolesFromClaims(claims),
+		ExpiresAt:    now.Add(s.cfg.SessionTTL),
 	}
 	s.mu.Lock()
 	for id, existing := range s.sessions {

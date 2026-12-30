@@ -74,10 +74,11 @@ git-ignored and must never be committed.
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | secret (secret only) | GitHub social IdP; disabled unless both are set |
 | `ACCOUNT_DB_PASSWORD` | yes | Separate `playos_account` PostgreSQL role/database (Sprint 25) |
 | `PLAYOS_TENANTS` | no | Account service tenant→issuer(→JWKS URL) map |
-| `PLAYOS_ALLOWED_CLIENTS` | no | Access-token `azp` allowlist (default `playos-device`) |
+| `PLAYOS_ALLOWED_CLIENTS` | no | Access-token `azp` allowlist (default `playos-device,playos-web,playos-cli`) |
+| `PLAYOS_WEB_ACCOUNTD_URL` | no | Internal accountd base URL used by the BFF publisher proxy (default `http://accountd:8080`) |
 | `PLAYOS_TICKET_ISSUER` | no | Ticket `iss`; must equal the device's `universe-url` |
 | `PLAYOS_TICKET_KEYS` / `PLAYOS_TICKET_ACTIVE_KID` | **yes** (keys) / no | Ed25519 ticket signing key set and active kid |
-| `ACCOUNTD_CLIENT_SECRET` | **yes** | Secret for the `playos-accountd` Keycloak service-account client (injected by `apply-secrets.sh`; empty disables on-device registration) |
+| `ACCOUNTD_CLIENT_SECRET` | **yes** | Secret for the `playos-accountd` Keycloak service-account client (injected by `apply-secrets.sh`; empty disables on-device registration and publisher role grants) |
 | `PUBLISHER_CLIENT_SECRET` | no | Secret for the `playos-publisher` Keycloak service-account client (injected by `apply-secrets.sh`; empty disables marketplace publishing) |
 | `PLAYOS_REGISTER_RATE_LIMIT` | no | `POST /api/v1/accounts` per-client hourly limit (default 20; 0 disables) |
 
@@ -155,14 +156,27 @@ and CI (fresh database). Back up PostgreSQL before any forced re-import; see
 | Device code lifespan / poll interval | `oauth2DeviceCodeLifespan=600`, `oauth2DevicePollingInterval=5` |
 | `playos-web` | public, standard flow, **PKCE S256 required**, direct/implicit off, redirects `${PLAYOS_WEB_ORIGIN}/auth/callback` and `http://localhost:3000/auth/callback`, web origins matching |
 | `playos-device` | public, device grant enabled (`oauth2.device.authorization.grant.enabled=true`), direct access grants enabled for Sprint 25's password grant, no redirect URIs |
-| `playos-accountd` | confidential service-account client (no standard/direct flows); secret injected by `apply-secrets.sh`; realm-management roles `manage-users` + `view-users`; used by accountd for Sprint 101 on-device registration (player-only) |
+| `playos-cli` | public, device grant enabled (`oauth2.device.authorization.grant.enabled=true`), standard/direct/service-account flows off, no redirect URIs/web origins; same claim mappers as `playos-web`; used by `playos auth login` (Sprint 126) |
+| `playos-accountd` | confidential service-account client (no standard/direct flows); secret injected by `apply-secrets.sh`; realm-management roles `manage-users` + `view-users` + `view-realm` (role lookup for publisher grants); used by accountd for Sprint 101 on-device registration (player-only) and Sprint 126 publisher approvals |
 | `playos-publisher` | confidential service-account client (no standard/direct flows); secret injected by `apply-secrets.sh`; realm role `publisher` only; used by publishers/CI for hosted marketplace uploads (Sprint 117, `client_credentials`) |
-| Claims | both clients carry `sub`, `email`, `email_verified`, `preferred_username`, `roles`, `tenant` in **both ID and access tokens** |
+| Claims | `playos-web` and `playos-cli` carry `sub`, `email`, `email_verified`, `preferred_username`, `roles`, `tenant` in **both ID and access tokens** |
 
 `playos-web` gets explicit protocol mappers for email, email verification, preferred
-username, realm roles (`roles` top-level array) and the tenant claim. `playos-device` has
-the same mappers plus direct access grants, so Sprint 25's device registration/password
-flow works against the same client.
+username, realm roles (`roles` top-level array) and the tenant claim. `playos-cli` gets the
+same mappers plus the device grant. `playos-device` has the same mappers plus direct
+access grants, so Sprint 25's device registration/password flow works against the same
+client.
+
+### Publisher onboarding (Sprint 126)
+
+Signed-in players apply at `https://auth.playos.dev/publisher` (BFF page from the
+Foundation `publish.html`); `admin` sessions approve/reject there or via accountd
+`/api/v1/publisher/applications`. `accountd` stores applications in
+`playos_accounts` (migration `0002_publisher_applications.sql`) and grants the Keycloak
+realm role `publisher` through the `playos-accountd` service account on approval, with an
+append-only audit trail in `publisher_application_events`. `PLAYOS_ALLOWED_CLIENTS` must
+list `playos-web` and `playos-cli` (and `playos-device` on device-enabled deployments),
+and `PLAYOS_MARKETPLACE_CLIENTS` must list `playos-web,playos-publisher,playos-cli`.
 
 ### Keycloak 26.1 details verified in T1
 

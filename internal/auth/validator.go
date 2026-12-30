@@ -27,6 +27,40 @@ type Claims struct {
 	Azp               string
 	Exp               int64
 	Iat               int64
+	Roles             []string
+}
+
+// HasRole reports whether the token carries the given realm role
+// (from realm_access.roles or the top-level roles claim).
+func (c Claims) HasRole(role string) bool {
+	for _, r := range c.Roles {
+		if r == role {
+			return true
+		}
+	}
+	return false
+}
+
+func extractRoles(raw map[string]any) []string {
+	seen := make(map[string]bool)
+	out := make([]string, 0)
+	addList := func(v any) {
+		list, ok := v.([]any)
+		if !ok {
+			return
+		}
+		for _, item := range list {
+			if name, ok := item.(string); ok && name != "" && !seen[name] {
+				seen[name] = true
+				out = append(out, name)
+			}
+		}
+	}
+	addList(raw["roles"])
+	if ra, ok := raw["realm_access"].(map[string]any); ok {
+		addList(ra["roles"])
+	}
+	return out
 }
 
 type cachedSet struct {
@@ -121,6 +155,7 @@ func (v *Validator) Validate(ctx context.Context, token string) (Claims, error) 
 	c := Claims{Sub: sub, Issuer: tenant.Issuer, Tenant: tenant.Name, Azp: azp, Exp: exp, Iat: iat}
 	c.Email, _ = raw["email"].(string)
 	c.PreferredUsername, _ = raw["preferred_username"].(string)
+	c.Roles = extractRoles(raw)
 	return c, nil
 }
 

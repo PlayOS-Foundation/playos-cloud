@@ -54,6 +54,35 @@ else
 fi
 rm -f "$cat_body"
 
+for ch in beta dev; do
+    ch_body="$(mktemp)"
+    code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -o "$ch_body" -w '%{http_code}' "$ORIGIN/api/v1/marketplace/catalog.json?channel=$ch" 2>/dev/null || echo 000)"
+    if [ "$code" = "200" ] && jq -e '.catalog_version == 1 and .store_id == "official" and (.items | type == "array") and (.signature | type == "string" and length > 0)' "$ch_body" >/dev/null 2>&1; then
+        ok "/api/v1/marketplace/catalog.json?channel=$ch -> 200 (signed, $(jq -r '.items | length' "$ch_body") item(s))"
+    else
+        bad "channel catalog ?channel=$ch returned HTTP $code or invalid catalog: $(head -c 200 "$ch_body")"
+    fi
+    rm -f "$ch_body"
+done
+
+bad_ch_body="$(mktemp)"
+code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -o "$bad_ch_body" -w '%{http_code}' "$ORIGIN/api/v1/marketplace/catalog.json?channel=bogus" 2>/dev/null || echo 000)"
+if [ "$code" = "400" ] && grep -q 'invalid_channel' "$bad_ch_body"; then
+    ok "invalid channel -> 400 invalid_channel"
+else
+    bad "invalid channel returned HTTP $code (expected 400 invalid_channel)"
+fi
+rm -f "$bad_ch_body"
+
+audit_body="$(mktemp)"
+code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -o "$audit_body" -w '%{http_code}' "$ORIGIN/api/v1/marketplace/admin/audit" 2>/dev/null || echo 000)"
+if [ "$code" = "401" ] && grep -q 'unauthorized' "$audit_body"; then
+    ok "/api/v1/marketplace/admin/audit requires auth (HTTP 401)"
+else
+    bad "admin audit returned HTTP $code (expected 401 unauthorized)"
+fi
+rm -f "$audit_body"
+
 portal_body="$(mktemp)"
 code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -D "${portal_body}.hdrs" -o "$portal_body" -w '%{http_code}' "$ORIGIN/" 2>/dev/null || echo 000)"
 if [ "$code" = "200" ] && grep -qi '^content-type:[[:space:]]*text/html' "${portal_body}.hdrs" \

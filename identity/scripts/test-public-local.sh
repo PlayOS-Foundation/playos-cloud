@@ -46,7 +46,7 @@ cleanup() {
     elif [ -f "$IDENTITY_DIR/realm/rendered/playos-realm.json" ]; then
         rm -f "$IDENTITY_DIR/realm/rendered/playos-realm.json"
     fi
-    rm -rf "$TMP"
+    rm -rf "$TMP" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -99,7 +99,7 @@ PLAYOS_LEADERBOARDS_DB_PASSWORD=local-public-leaderboards-password
 PLAYOS_ACHIEVEMENTS_DB_PASSWORD=local-public-achievements-password
 PLAYOS_REGISTER_RATE_LIMIT=20
 PLAYOS_TENANTS="playos=$ORIGIN/realms/playos|http://keycloak:8080/realms/playos/protocol/openid-connect/certs"
-PLAYOS_ALLOWED_CLIENTS=playos-device
+PLAYOS_ALLOWED_CLIENTS=playos-device,playos-web,playos-cli
 PLAYOS_TICKET_ISSUER=$ORIGIN
 PLAYOS_TICKET_KEYS='{"k1":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
 PLAYOS_TICKET_ACTIVE_KID=k1
@@ -107,6 +107,8 @@ PLAYOS_WEB_SESSION_KEY=$web_session_key
 PLAYOS_WEB_ALLOWED_NEXT_ORIGINS=https://store.lvh.me:$HTTPS_PORT
 PLAYOS_WEB_CORS_ORIGINS=https://store.lvh.me:$HTTPS_PORT
 PLAYOS_MARKETPLACE_DB_PASSWORD=local-public-marketplace-password
+PLAYOS_MARKETPLACE_ISSUER=$ORIGIN/realms/playos
+PLAYOS_MARKETPLACE_CLIENTS=playos-web,playos-publisher,playos-cli
 PLAYOS_MARKETPLACE_STORE_KEY_PATH=$TMP/store-key.sec
 PLAYOS_MARKETPLACE_PUBLIC_BASE_URL=https://store.lvh.me:$HTTPS_PORT
 MARKETPLACE_DOMAIN=store.lvh.me
@@ -320,7 +322,388 @@ except urllib.error.HTTPError as e:
     assert "/realms/playos/protocol/openid-connect/auth" in loc, loc
     assert "prompt=create" in loc or "kc_action=register" in loc or "login" in loc, loc
     print("ok   /auth/register redirects to Keycloak registration")
+
+# S126: publisher onboarding page + accountd-backed BFF proxy.
+def request_json(method, url, payload=None, op=opener, headers=None):
+    hdrs = dict(headers or {})
+    data = None
+    if payload is not None:
+        data = json.dumps(payload).encode()
+        hdrs["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
+    try:
+        with op.open(req, timeout=25) as r:
+            return r.status, json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode(errors="replace")
+        try:
+            return e.code, json.loads(raw)
+        except ValueError:
+            return e.code, {"raw": raw}
+
+req = urllib.request.Request(origin + "/publisher")
+with urllib.request.urlopen(req, timeout=25) as r:
+    pubpage = r.read().decode(errors="replace")
+    assert r.status == 200 and "publisher-root" in pubpage and "assets/publisher.js" in pubpage, pubpage[:300]
+print("ok   /publisher serves the publisher onboarding page")
+
+status, me = request_json("GET", origin + "/publisher/api/me")
+assert status == 200 and me.get("ok") is True, (status, me)
+assert me.get("role") == "none" and me.get("application") is None, me
+print("ok   /publisher/api/me: signed-in player has no application yet")
+
+apply_payload = {
+    "publisher_name": "Local Rehearsal Studio",
+    "website": "https://example.com/rehearsal",
+    "reason": "Publishing a test game through the disposable local rehearsal.",
+}
+status, applied = request_json("POST", origin + "/publisher/api/apply",
+                               apply_payload, headers={"Origin": origin})
+assert status == 201 and applied.get("ok") is True, (status, applied)
+app_id = applied["application"]["id"]
+assert applied["application"].get("status") == "pending", applied
+print("ok   publisher application submitted (pending, id=%s)" % app_id)
+
+def err_code(doc):
+    err = doc.get("error")
+    if isinstance(err, dict):
+        return err.get("code", "")
+    return err or ""
+
+status, dup = request_json("POST", origin + "/publisher/api/apply",
+                           apply_payload, headers={"Origin": origin})
+assert status == 409 and err_code(dup) == "application_pending", (status, dup)
+print("ok   duplicate publisher application rejected (409 application_pending)")
+
+status, evil = request_json("POST", origin + "/publisher/api/apply",
+                            apply_payload, headers={"Origin": "https://evil.invalid"})
+assert status == 403, (status, evil)
+print("ok   cross-origin publisher POST rejected (403)")
+
+status, forb = request_json("GET", origin + "/publisher/api/admin/applications")
+assert status == 403, (status, forb)
+print("ok   player cannot list publisher applications (403)")
+
+plain = urllib.request.build_opener()
+try:
+    plain.open(urllib.request.Request(origin + "/publisher/api/me"), timeout=15)
+    raise AssertionError("expected 401 from /publisher/api/me")
+except urllib.error.HTTPError as e:
+    assert e.code == 401 and "auth_required" in e.read().decode(errors="replace"), e.code
+print("ok   unauthenticated /publisher/api/me -> 401 auth_required")
+
+# Admin signs in through the BFF and approves the pending application.
+admin_jar = http.cookiejar.CookieJar()
+admin_opener = urllib.request.build_opener(
+    urllib.request.HTTPCookieProcessor(admin_jar), urllib.request.HTTPSHandler())
+login_url = origin + "/auth/login?next=" + urllib.parse.quote("/publisher")
+with admin_opener.open(urllib.request.Request(login_url), timeout=25) as r:
+    page = r.read().decode(errors="replace")
+    url = r.geturl()
+for _ in range(8):
+    if "kc-form-login" not in page:
+        break
+    action = re.search(r'<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"', page)
+    if not action:
+        action = re.search(r'<form[^>]*action="([^"]+)"', page)
+    assert action, "admin login form action not found"
+    fields = {}
+    for tag in re.findall(r"<input[^>]*>", page):
+        name = re.search(r'name="([^"]+)"', tag)
+        if not name:
+            continue
+        val = re.search(r'value="([^"]*)"', tag)
+        fields[html.unescape(name.group(1))] = html.unescape(val.group(1)) if val else ""
+    fields.update({"username": "s27-admin", "password": "S27-Admin-Pass-1!",
+                   "credentialId": fields.get("credentialId", "")})
+    body = urllib.parse.urlencode(fields).encode()
+    req = urllib.request.Request(urllib.parse.urljoin(url, html.unescape(action.group(1))),
+                                 data=body,
+                                 headers={"Content-Type": "application/x-www-form-urlencoded"})
+    with admin_opener.open(req, timeout=25) as r:
+        page = r.read().decode(errors="replace")
+        url = r.geturl()
+
+status, admin_me = request_json("GET", origin + "/publisher/api/me", op=admin_opener)
+assert status == 200 and "admin" in (admin_me.get("roles") or []), (status, admin_me)
+print("ok   admin BFF session carries the admin role")
+
+status, listing = request_json("GET", origin + "/publisher/api/admin/applications?status=pending",
+                               op=admin_opener)
+assert status == 200 and any(a.get("id") == app_id for a in listing.get("applications", [])), (status, listing)
+print("ok   admin sees the pending publisher application")
+
+status, approved = request_json(
+    "POST", origin + "/publisher/api/admin/applications/%s/approve" % app_id,
+    {}, op=admin_opener, headers={"Origin": origin})
+assert status == 200 and approved.get("application", {}).get("status") == "approved", (status, approved)
+print("ok   admin approved the application (publisher realm role granted)")
 PY
+
+echo "== publisher CLI auth, release channels and metadata E2E (Sprint 126) =="
+SSL_CERT_FILE="$TMP/caddy-root.crt" \
+    python3 - "$TMP" "$ORIGIN" "$HTTPS_PORT" "$REPO_DIR" <<'PYCLI'
+import html
+import http.cookiejar
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+tmp, origin, https_port, repo_dir = sys.argv[1:5]
+store_origin = "https://store.lvh.me:" + https_port
+workspace = os.path.dirname(repo_dir)
+tools_dir = os.path.join(workspace, "playos-tools")
+playos = os.path.join(tools_dir, "sdk", "bin", "playos")
+signing_key = os.path.join(workspace, "playos-refdistro", "keys", "dev", "manifest-key.sec")
+cacert = os.path.join(tmp, "caddy-root.crt")
+
+env = os.environ.copy()
+env.update({
+    "XDG_CONFIG_HOME": os.path.join(tmp, "xdg"),
+    "HOME": os.path.join(tmp, "home"),
+    "SSL_CERT_FILE": cacert,
+    "PYTHONDONTWRITEBYTECODE": "1",
+})
+os.makedirs(env["HOME"], exist_ok=True)
+for key in ("PLAYOS_SDK", "PLAYOS_TEMPLATES_DIR", "PLAYOS_REFDISTRO",
+            "PLAYOS_DEV_KEY", "SOURCE_DATE_EPOCH", "PLAYOS_MARKETPLACE_TOKEN"):
+    env.pop(key, None)
+
+def run_cli(*args, timeout=120):
+    return subprocess.run([sys.executable, playos, *args], capture_output=True,
+                          text=True, env=env, timeout=timeout)
+
+# Minimal signed package fixture for the rehearsal.
+game_dir = os.path.join(tmp, "rehearsal-game")
+os.makedirs(os.path.join(game_dir, "bin"), exist_ok=True)
+manifest = {
+    "id": "com.example.rehearsal",
+    "name": "Rehearsal Game",
+    "version": "1.0.0",
+    "executable": "bin/game",
+    "api_version": 1,
+    "graphics": "opengl",
+    "architecture": "x86_64",
+    "controllers": True,
+    "network": False,
+    "description": "Disposable local rehearsal fixture for Sprint 126.",
+}
+with open(os.path.join(game_dir, "manifest.json"), "w", encoding="utf-8") as f:
+    json.dump(manifest, f, indent=2)
+with open(os.path.join(game_dir, "bin", "game"), "w", encoding="utf-8") as f:
+    f.write("#!/bin/sh\nexit 0\n")
+os.chmod(os.path.join(game_dir, "bin", "game"), 0o755)
+
+gpk = os.path.join(tmp, "rehearsal-game-1.0.0.gpk")
+r = run_cli("pkg", "package", game_dir, gpk, "--key", signing_key, "--json")
+assert r.returncode == 0, r.stdout + r.stderr
+print("ok   built signed rehearsal package with the dev key")
+
+# Start `playos auth login` (device grant) and drive the browser flow via HTTP.
+proc = subprocess.Popen(
+    [sys.executable, playos, "auth", "login", "--issuer", origin,
+     "--store", store_origin, "--no-browser", "--json"],
+    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    text=True, env=env)
+stderr_lines = []
+verify = None
+for _ in range(10):
+    line = proc.stderr.readline()
+    if not line:
+        break
+    stderr_lines.append(line)
+    m = re.search(r"Open (\S+)", line)
+    if m:
+        verify = m.group(1)
+        break
+    if proc.poll() is not None:
+        break
+assert verify, "auth login did not print a verification URL: %r" % (stderr_lines,)
+
+def _form_fields(page):
+    fields = {}
+    for tag in re.findall(r"<input[^>]*>", page, flags=re.S):
+        name = re.search(r'name="([^"]+)"', tag)
+        if not name:
+            continue
+        value = re.search(r'value="([^"]*)"', tag)
+        fields[html.unescape(name.group(1))] = html.unescape(value.group(1)) if value else ""
+    return fields
+
+def _form_action(page, form_id=None, marker=None):
+    for match in re.finditer(r"<form[^>]*>", page, flags=re.S):
+        tag = match.group(0)
+        if form_id and f'id="{form_id}"' not in tag:
+            continue
+        if marker and marker not in page[match.start():]:
+            continue
+        action = re.search(r'action="([^"]+)"', tag)
+        if action:
+            return html.unescape(action.group(1))
+    return None
+
+jar = http.cookiejar.CookieJar()
+browser = urllib.request.build_opener(
+    urllib.request.HTTPCookieProcessor(jar), urllib.request.HTTPSHandler())
+
+def open_page(url_or_req, data=None):
+    req = url_or_req
+    if isinstance(url_or_req, str):
+        req = urllib.request.Request(url_or_req, data=data)
+        if data is not None:
+            req.add_header("Content-Type", "application/x-www-form-urlencoded")
+    try:
+        with browser.open(req, timeout=25) as resp:
+            return resp.status, resp.geturl(), resp.read().decode(errors="replace")
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.geturl(), exc.read().decode(errors="replace")
+
+status, url, page = open_page(verify)
+for _ in range(10):
+    if "kc-form-login" in page:
+        action = _form_action(page, form_id="kc-form-login")
+        assert action, "login form action not found"
+        fields = _form_fields(page)
+        fields.update({"username": "s27-player", "password": "S27-Player-Pass-1!",
+                       "credentialId": fields.get("credentialId", "")})
+        body = urllib.parse.urlencode(fields).encode()
+        status, url, page = open_page(urllib.parse.urljoin(url, action), body)
+        continue
+    if "<form" in page and 'name="accept"' in page:
+        break
+    break
+action = _form_action(page, marker='name="accept"')
+assert action, "device consent form not reached: %s" % page[:400]
+fields = _form_fields(page)
+fields["accept"] = "Yes"
+body = urllib.parse.urlencode(fields).encode()
+status, url, page = open_page(urllib.parse.urljoin(url, action), body)
+assert "Device" in page or status in (200, 302), (status, page[:200])
+print("ok   device grant verification confirmed in browser flow")
+
+try:
+    out, err = proc.communicate(timeout=90)
+except subprocess.TimeoutExpired:
+    proc.kill()
+    out, err = proc.communicate()
+assert proc.returncode == 0, "auth login failed (%s): %s %s" % (proc.returncode, out, err + "".join(stderr_lines))
+login_doc = json.loads(out)
+assert login_doc.get("ok") is True and login_doc.get("signed_in") is True, login_doc
+assert login_doc.get("username") == "s27-player" and login_doc.get("client_id") == "playos-cli", login_doc
+assert login_doc.get("cache_mode_ok") is True, login_doc
+combined = out + err + "".join(stderr_lines)
+assert "eyJ" not in combined, "auth login printed a token"
+cache_file = os.path.join(env["XDG_CONFIG_HOME"], "playos", "auth.json")
+assert stat.S_IMODE(os.stat(cache_file).st_mode) == 0o600, oct(os.stat(cache_file).st_mode)
+assert stat.S_IMODE(os.stat(os.path.dirname(cache_file)).st_mode) == 0o700
+cache = json.load(open(cache_file))
+assert cache.get("client_id") == "playos-cli" and cache.get("username") == "s27-player", list(cache.keys())
+print("ok   playos auth login cached the playos-cli token (0600 file in 0700 dir)")
+
+r = run_cli("auth", "status", "--json")
+assert r.returncode == 0, r.stdout + r.stderr
+status_doc = json.loads(r.stdout)
+assert status_doc.get("signed_in") is True and status_doc.get("cache_mode_ok") is True, status_doc
+assert "eyJ" not in r.stdout + r.stderr, "auth status printed a token"
+print("ok   playos auth status reports signed in without printing tokens")
+
+notes_file = os.path.join(tmp, "release-notes.txt")
+with open(notes_file, "w", encoding="utf-8") as f:
+    f.write("Local rehearsal release notes.\nSecond line of notes.\n")
+
+r = run_cli("publish", "--store", store_origin, "--channel", "beta",
+            "--release-notes-file", notes_file, "--category", "arcade",
+            "--json", gpk)
+assert r.returncode == 0, r.stdout + r.stderr
+published = json.loads(r.stdout)
+assert published.get("ok") is True and published.get("app_id") == "com.example.rehearsal", published
+assert "beta" in published.get("channels", []) and "prod" not in published.get("channels", []), published
+assert published.get("release_notes") == "Local rehearsal release notes.\nSecond line of notes.", published.get("release_notes")
+assert published.get("categories") == ["arcade"], published.get("categories")
+beta_url = (published.get("channel_catalog_urls") or {}).get("beta", "")
+assert beta_url.endswith("?channel=beta"), published.get("channel_catalog_urls")
+print("ok   playos publish --channel beta uploaded metadata with the cached playos-cli token")
+
+def fetch_json(url):
+    req = urllib.request.Request(url, headers={"Accept": "application/json"})
+    try:
+        with browser.open(req, timeout=25) as resp:
+            return resp.status, json.loads(resp.read().decode() or "{}")
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode(errors="replace")
+        try:
+            return exc.code, json.loads(raw)
+        except ValueError:
+            return exc.code, {"raw": raw}
+
+status, official = fetch_json(store_origin + "/api/v1/marketplace/catalog.json")
+assert status == 200 and official.get("catalog_version") == 1 and official.get("signature"), official
+assert all(i.get("app_id") != "com.example.rehearsal" for i in official.get("items", [])), official
+status, beta = fetch_json(store_origin + "/api/v1/marketplace/catalog.json?channel=beta")
+assert status == 200 and beta.get("catalog_version") == 1 and beta.get("signature"), beta
+assert any(i.get("app_id") == "com.example.rehearsal" for i in beta.get("items", [])), beta
+status, bad = fetch_json(store_origin + "/api/v1/marketplace/catalog.json?channel=bogus")
+assert status == 400 and bad.get("error", {}).get("code") == "invalid_channel", (status, bad)
+print("ok   beta catalog signed and contains the package; official catalog stays prod-only")
+
+r = run_cli("publish", "--store", store_origin, "--channel", "prod",
+            "--category", "arcade", "--json", gpk)
+assert r.returncode == 0, r.stdout + r.stderr
+prod_doc = json.loads(r.stdout)
+assert "prod" in prod_doc.get("channels", []) and prod_doc.get("ok") is True, prod_doc
+status, official = fetch_json(store_origin + "/api/v1/marketplace/catalog.json")
+assert any(i.get("app_id") == "com.example.rehearsal" for i in official.get("items", [])), official
+status, app_detail = fetch_json(store_origin + "/api/v1/marketplace/apps/com.example.rehearsal")
+assert status == 200, (status, app_detail)
+print("ok   promoting to prod adds the package to the official catalog")
+
+# Demote beta with the cached token to prove channel unpublish + audit.
+token = cache["access_token"]
+req = urllib.request.Request(
+    store_origin + "/api/v1/marketplace/packages/com.example.rehearsal/1.0.0/channels/beta/unpublish",
+    data=b"", method="POST",
+    headers={"Authorization": "Bearer " + token, "Accept": "application/json"})
+with browser.open(req, timeout=25) as resp:
+    unpub = json.loads(resp.read().decode())
+assert unpub.get("ok") is True, unpub
+status, beta = fetch_json(store_origin + "/api/v1/marketplace/catalog.json?channel=beta")
+assert all(i.get("app_id") != "com.example.rehearsal" for i in beta.get("items", [])), beta
+status, official = fetch_json(store_origin + "/api/v1/marketplace/catalog.json")
+assert any(i.get("app_id") == "com.example.rehearsal" for i in official.get("items", [])), official
+print("ok   channel unpublish removes beta from its catalog while prod remains")
+
+r = run_cli("auth", "logout", "--json")
+assert r.returncode == 0, r.stdout + r.stderr
+assert not os.path.exists(cache_file), "auth logout left the cache file behind"
+r = run_cli("auth", "status", "--json")
+assert r.returncode == 1 and json.loads(r.stdout).get("error", {}).get("code") == "auth_required", r.stdout + r.stderr
+r = run_cli("publish", "--store", store_origin, "--channel", "prod", "--json", gpk)
+assert r.returncode == 1, r.stdout + r.stderr
+assert json.loads(r.stdout).get("error", {}).get("code") == "auth_required", r.stdout + r.stderr
+print("ok   playos auth logout revoked/deleted the cache; publish without auth -> auth_required")
+PYCLI
+
+echo "== audit trail rows (Postgres) =="
+mk_audit="$(compose exec -T postgres psql -U keycloak -d playos_marketplace -tAc \
+    "select count(*) from marketplace_audit where app_id='com.example.rehearsal' and kind='channel_publish'" | tr -d '[:space:]')"
+[ "${mk_audit:-0}" -ge 2 ] || { echo "FAIL marketplace_audit channel_publish rows=$mk_audit" >&2; exit 1; }
+echo "ok   marketplace_audit has ${mk_audit} channel_publish row(s)"
+mk_unpub="$(compose exec -T postgres psql -U keycloak -d playos_marketplace -tAc \
+    "select count(*) from marketplace_audit where app_id='com.example.rehearsal' and kind='channel_unpublish'" | tr -d '[:space:]')"
+[ "${mk_unpub:-0}" -ge 1 ] || { echo "FAIL marketplace_audit channel_unpublish rows=$mk_unpub" >&2; exit 1; }
+echo "ok   marketplace_audit has ${mk_unpub} channel_unpublish row(s)"
+pub_events="$(compose exec -T postgres psql -U keycloak -d playos_account -tAc \
+    "select string_agg(action, ',' order by id) from publisher_application_events" | tr -d '[:space:]')"
+case "$pub_events" in
+    submitted,approved*) echo "ok   publisher_application_events: $pub_events" ;;
+    *) echo "FAIL publisher_application_events=$pub_events (expected submitted,approved)" >&2; exit 1 ;;
+esac
 
 echo
 echo "PASS: local public-stack rehearsal completed"

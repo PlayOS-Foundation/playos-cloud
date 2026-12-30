@@ -350,3 +350,42 @@ func (s *Service) verifyPlayerRole(ctx context.Context, token, userID string) er
 	}
 	return NewError(CodeDenied, "the created user has no player role")
 }
+
+// GrantRealmRole grants a realm role (e.g. "publisher") to a Keycloak user
+// using the least-privilege accountd admin service account.
+func (s *Service) GrantRealmRole(ctx context.Context, userID, role string) error {
+	if !s.Configured() {
+		return NewError(CodeUnsupported, "keycloak admin client is not configured")
+	}
+	if userID == "" || role == "" || len(role) > 64 {
+		return NewError(CodeInvalidRequest, "invalid user or role")
+	}
+	token, err := s.accessToken(ctx)
+	if err != nil {
+		return err
+	}
+	status, body, _, err := s.adminDo(ctx, http.MethodGet, "/roles/"+url.PathEscape(role), token, nil)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return NewError(CodeDenied, fmt.Sprintf("realm role lookup failed (%d)", status))
+	}
+	var roleRep struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(body, &roleRep); err != nil || roleRep.ID == "" || roleRep.Name == "" {
+		return NewError(CodeOffline, "realm role response invalid")
+	}
+	payload := []map[string]any{{"id": roleRep.ID, "name": roleRep.Name}}
+	status, _, _, err = s.adminDo(ctx, http.MethodPost,
+		"/users/"+url.PathEscape(userID)+"/role-mappings/realm", token, payload)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusNoContent && status != http.StatusOK && status != http.StatusCreated {
+		return NewError(CodeDenied, fmt.Sprintf("realm role grant failed (%d)", status))
+	}
+	return nil
+}

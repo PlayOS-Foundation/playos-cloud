@@ -79,6 +79,12 @@ passthrough, `PLAYOS_MARKETPLACE_*`/`MARKETPLACE_DOMAIN` env in `.env.example`,
 `identity/scripts/marketplace-smoke.sh`, updated `security-audit.sh` store/mount/keys
 checks/tests/CI env, cloud-init `playos-marketplace` clone, and docs. `/srv/marketplace`
 volume is owned 65532; store key `identity/marketplace/store-key.sec` owned 65532 mode 600.
+Sprint 126 adds publisher self-service and release channels: accountd publisher
+applications/approval with Keycloak `publisher` role grant (`internal/publisher`,
+`/api/v1/publisher/*`, migration `0002_publisher_applications.sql`), BFF session
+access/refresh token + realm roles and `/publisher` + `/publisher/api/*` proxy
+(`internal/web/publisher.go`), the public `playos-cli` device-grant client and
+`PLAYOS_ALLOWED_CLIENTS`/`PLAYOS_MARKETPLACE_CLIENTS` updates.
 Sprint 120 hardens the public VPS/identity stack: exact patched image pins
 (`quay.io/keycloak/keycloak:26.8.4`, `caddy:2.11.9-alpine`, `postgres:16.16-alpine3.24`),
 non-root Go/marketplaced images, Compose hardening (`no-new-privileges`, `cap_drop`,

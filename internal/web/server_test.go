@@ -21,13 +21,15 @@ import (
 )
 
 type mockOIDC struct {
-	mu        sync.Mutex
-	challenge string
-	nonce     string
-	key       *rsa.PrivateKey
-	kid       string
-	issuer    string
-	lastBody  url.Values
+	mu           sync.Mutex
+	challenge    string
+	nonce        string
+	key          *rsa.PrivateKey
+	kid          string
+	issuer       string
+	lastBody     url.Values
+	roles        []string
+	refreshCalls int
 }
 
 func (m *mockOIDC) jwks(w http.ResponseWriter, r *http.Request) {
@@ -50,7 +52,24 @@ func (m *mockOIDC) token(w http.ResponseWriter, r *http.Request) {
 	m.lastBody = body
 	challenge := m.challenge
 	nonce := m.nonce
+	roles := append([]string{}, m.roles...)
 	m.mu.Unlock()
+	if body.Get("grant_type") == "refresh_token" {
+		if body.Get("client_id") != "playos-web" || body.Get("refresh_token") == "" {
+			http.Error(w, "bad refresh request", http.StatusBadRequest)
+			return
+		}
+		m.mu.Lock()
+		m.refreshCalls++
+		m.mu.Unlock()
+		idToken := m.makeIDToken("", time.Now().Add(5*time.Minute).Unix())
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token": "access-refreshed", "refresh_token": "refresh-2",
+			"id_token": idToken, "expires_in": 300,
+		})
+		_ = roles
+		return
+	}
 	if body.Get("client_id") != "playos-web" || body.Get("redirect_uri") != m.redirectURI() ||
 		body.Get("code") != "test-code" {
 		http.Error(w, "bad token request", http.StatusBadRequest)
@@ -75,11 +94,17 @@ func (m *mockOIDC) redirectURI() string { return mockRedirect }
 
 func (m *mockOIDC) makeIDToken(nonce string, exp int64) string {
 	header, _ := json.Marshal(map[string]string{"alg": "RS256", "kid": m.kid, "typ": "JWT"})
-	claims, _ := json.Marshal(map[string]any{
+	claimMap := map[string]any{
 		"sub": "account-1", "email": "player@example.test",
 		"preferred_username": "player", "iss": m.issuer,
 		"aud": "playos-web", "nonce": nonce, "exp": exp, "iat": time.Now().Unix(),
-	})
+	}
+	m.mu.Lock()
+	if len(m.roles) > 0 {
+		claimMap["roles"] = append([]string{}, m.roles...)
+	}
+	m.mu.Unlock()
+	claims, _ := json.Marshal(claimMap)
 	enc := base64.RawURLEncoding.EncodeToString
 	unsigned := enc(header) + "." + enc(claims)
 	sum := sha256.Sum256([]byte(unsigned))
@@ -110,6 +135,9 @@ func newTestServerWith(t *testing.T, mutate func(*Config)) (*Server, *mockOIDC, 
 
 	site := t.TempDir()
 	if err := os.WriteFile(filepath.Join(site, "index.html"), []byte("<h1>PlayOS</h1>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(site, "publish.html"), []byte("<h1>Become a PlayOS publisher</h1>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cfg := Config{

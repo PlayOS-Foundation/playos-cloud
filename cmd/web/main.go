@@ -83,6 +83,7 @@ func main() {
 		SecureCookies:      secure,
 		AllowedNextOrigins: splitCSV(os.Getenv("PLAYOS_WEB_ALLOWED_NEXT_ORIGINS")),
 		CORSOrigins:        splitCSV(os.Getenv("PLAYOS_WEB_CORS_ORIGINS")),
+		AccountdURL:        strings.TrimRight(os.Getenv("PLAYOS_WEB_ACCOUNTD_URL"), "/"),
 	})
 	if err != nil {
 		log.Fatalf("web: %v", err)
