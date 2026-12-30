@@ -254,30 +254,53 @@ apply_smtp() {
 }
 
 apply_cli() {
-    local client_id
+    local client_id status
     client_id="$(kc_probe GET "/admin/realms/$REALM_NAME/clients?clientId=playos-cli" \
         --fail --max-time 15 -H "Authorization: Bearer $token" | jq -r '.[0].id // empty')"
-    if [ -n "$client_id" ]; then
+    if [ -z "$client_id" ]; then
+        local rendered repr
+        rendered="$(mktemp)"
+        "$SCRIPT_DIR/render-realm.sh" "$rendered" >/dev/null
+        repr="$(jq -c '.clients[] | select(.clientId=="playos-cli")' "$rendered")"
+        rm -f "$rendered"
+        if [ -z "$repr" ] || [ "$repr" = "null" ]; then
+            echo "error: playos-cli client missing from rendered realm template" >&2
+            return 1
+        fi
+        status="$(kc_probe POST "/admin/realms/$REALM_NAME/clients" -o /dev/null -w '%{http_code}' --max-time 15 \
+            -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+            --data-binary @- <<<"$repr")"
+        if [ "$status" != "201" ] && [ "$status" != "204" ]; then
+            echo "error: failed to create playos-cli client (HTTP $status)" >&2
+            return 1
+        fi
+        echo "client 'playos-cli': created from template (public device grant)"
+        client_id="$(kc_probe GET "/admin/realms/$REALM_NAME/clients?clientId=playos-cli" \
+            --fail --max-time 15 -H "Authorization: Bearer $token" | jq -r '.[0].id // empty')"
+    else
         echo "client 'playos-cli': present"
+    fi
+    if [ -z "$client_id" ]; then
+        echo "error: client 'playos-cli' not found in realm '$REALM_NAME'" >&2
+        return 1
+    fi
+    # Keycloak defaults an empty redirectUris/webOrigins list to ["/*"] when a
+    # client is created over the Admin REST API; clear it to match the template.
+    local current updated
+    current="$(kc_probe GET "/admin/realms/$REALM_NAME/clients/$client_id" \
+        --fail --max-time 15 -H "Authorization: Bearer $token")"
+    if jq -e '((.redirectUris // []) == [] and (.webOrigins // []) == [])' >/dev/null <<<"$current"; then
         return 0
     fi
-    local rendered repr status
-    rendered="$(mktemp)"
-    "$SCRIPT_DIR/render-realm.sh" "$rendered" >/dev/null
-    repr="$(jq -c '.clients[] | select(.clientId=="playos-cli")' "$rendered")"
-    rm -f "$rendered"
-    if [ -z "$repr" ] || [ "$repr" = "null" ]; then
-        echo "error: playos-cli client missing from rendered realm template" >&2
-        return 1
-    fi
-    status="$(kc_probe POST "/admin/realms/$REALM_NAME/clients" -o /dev/null -w '%{http_code}' --max-time 15 \
+    updated="$(jq '.redirectUris = [] | .webOrigins = []' <<<"$current")"
+    status="$(kc_probe PUT "/admin/realms/$REALM_NAME/clients/$client_id" -o /dev/null -w '%{http_code}' --max-time 15 \
         -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
-        --data-binary @- <<<"$repr")"
-    if [ "$status" != "201" ] && [ "$status" != "204" ]; then
-        echo "error: failed to create playos-cli client (HTTP $status)" >&2
+        --data-binary @- <<<"$updated")"
+    if [ "$status" != "204" ]; then
+        echo "error: failed to clear playos-cli redirect/web origins (HTTP $status)" >&2
         return 1
     fi
-    echo "client 'playos-cli': created from template (public device grant)"
+    echo "client 'playos-cli': cleared default redirectUris/webOrigins"
 }
 
 apply_provider google "$GOOGLE_CLIENT_ID" "$GOOGLE_CLIENT_SECRET"
