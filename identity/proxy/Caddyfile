@@ -94,6 +94,9 @@
 	handle / {
 		reverse_proxy marketplaced:8080
 	}
+	handle /index.html {
+		reverse_proxy marketplaced:8080
+	}
 	handle {
 		respond "Not Found" 404
 	}

@@ -84,7 +84,8 @@ if [ "$STATIC_MODE" = "1" ]; then
         bad "store site block missing or not importing playos_security_headers"
     fi
     if grep -qF 'handle /assets/*' "$caddy" && grep -qF 'handle /app/*' "$caddy" \
-        && grep -qF 'handle /app.html' "$caddy" && grep -qF 'handle / {' "$caddy"; then
+        && grep -qF 'handle /app.html' "$caddy" && grep -qF 'handle /index.html' "$caddy" \
+        && grep -qF 'handle / {' "$caddy"; then
         ok "store site block routes the S133 player portal to marketplaced"
     else
         bad "store site block missing the S133 portal route handles"
