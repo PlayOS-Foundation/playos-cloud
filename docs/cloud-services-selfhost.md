@@ -97,19 +97,31 @@ service in `identity/docker-compose.yml` when a service is introduced.
   `02-cloud-service-dbs.sh`).
 - **Compose/Caddy:** service `leaderboardd` (internal port 8080, no host port) and the
   Caddy route `handle /api/v1/leaderboards/*` **before** `handle /api/*`.
-- **Import board definitions** from a game manifest (admin CLI inside the container):
+- **Import board definitions** from a game manifest (admin CLI inside the container).
+  The service entrypoint is the daemon binary, so `import-def` is the **first argument**
+  after the service name (never repeat `/usr/local/bin/leaderboardd`), and the manifest
+  must be mounted into the container (the image is read-only with a `/tmp` tmpfs):
 
   ```sh
-  docker compose --env-file versions.lock --env-file .env run --rm --no-deps leaderboardd \
-    /usr/local/bin/leaderboardd import-def \
-    --tenant playos --title com.example.game --manifest /path/to/manifest.json
+  docker compose --env-file versions.lock --env-file .env run --rm --no-deps -T \
+    -v "$PWD/manifest.json:/tmp/playos-manifest.json:ro" leaderboardd \
+    import-def --tenant playos --title com.example.game --manifest /tmp/playos-manifest.json
   ```
 
   `manifest.json` contains up to 32 `leaderboards` objects (`id`, `name`,
   `description`, `score_type` in `integer|decimal|duration_ms`, `order` in
-  `higher|lower`, `min`, `max`, `unit`, `visibility`). Re-import is idempotent;
+  `higher|lower`, `min`, `max`, `unit`, `visibility`; `min` and `max` are required and
+  the SDK validator/schema reject a board without them). Re-import is idempotent;
   changing `score_type`/`order`/`min`/`max` on an existing board ID is rejected
   (`conflict`) — use a new board ID.
+- **Reconcile from the published catalog (Sprint 136):** after a game with
+  `leaderboards`/`achievements` is published, run
+  `./scripts/sync-cloud-defs.sh` (add `--dry-run` to print the plan and `--app <id>` to
+  reconcile one title). It reads the latest published version of every app from
+  `playos_marketplace.packages`, mounts the manifest in a throwaway container and runs
+  `leaderboardd`/`achievementd import-def`; titles without cloud definitions are skipped
+  and the exit code is non-zero if any title fails. Run it again after publishing a new
+  version that changes definitions.
 - **Best-only semantics:** one row per `(tenant, title, board, account_id)`; `higher`
   keeps max, `lower` keeps min; non-improving submissions return `improved:false`.
   Rankings use `ROW_NUMBER()` with `achieved_at ASC, account_id ASC` tiebreak;
@@ -138,17 +150,22 @@ and `POST /api/v1/achievements/{title}/{id}/progress` (`{"value": number}`).
   cluster (fresh volumes create it via `02-cloud-service-dbs.sh`).
 - **Compose/Caddy:** service `achievementd` (internal 8080, no host port); Caddy route
   `handle /api/v1/achievements/*` **before** `handle /api/*`.
-- **Import definitions** from a game manifest:
+- **Import definitions** from a game manifest (`import-def` as the first argument after
+  the service name; mount the manifest):
 
   ```sh
-  docker compose --env-file versions.lock --env-file .env run --rm --no-deps achievementd \
-    /usr/local/bin/achievementd import-def \
-    --tenant playos --title com.example.game --manifest /path/to/manifest.json
+  docker compose --env-file versions.lock --env-file .env run --rm --no-deps -T \
+    -v "$PWD/manifest.json:/tmp/playos-manifest.json:ro" achievementd \
+    import-def --tenant playos --title com.example.game --manifest /tmp/playos-manifest.json
   ```
 
   `manifest.json` may contain up to 128 `achievements` (`id`, `name`, `description`,
   `icon` relative asset path, `hidden`, `points` ≥ 0, `target` > 0). Import is
-  idempotent/upsert; definitions are admin-only (submissions never create them).
+  idempotent/upsert; definitions are admin-only (submissions never create them). The
+  SDK validator/schema require `points` and `target`; the server defaults an omitted
+  `points` to 0 and an omitted `target` to 1 so legacy published manifests still import.
+  The same `./scripts/sync-cloud-defs.sh` reconcile imports both services from the
+  catalog (see P4).
 - **Unlocks/progress:** unlock is idempotent (`INSERT ... ON CONFLICT DO NOTHING`);
   repeated unlocks return `first_time:false` and the original `unlocked_at`;
   `total_points` is the sum of all unlocked achievements for the account/title;

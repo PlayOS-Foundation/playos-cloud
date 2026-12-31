@@ -577,7 +577,29 @@ manifest = {
     "architecture": "x86_64",
     "controllers": True,
     "network": False,
-    "description": "Disposable local rehearsal fixture for Sprint 126.",
+    "description": "Disposable local rehearsal fixture for Sprint 126/136.",
+    "leaderboards": [
+        {
+            "id": "high",
+            "name": "High score",
+            "description": "Best run score",
+            "score_type": "integer",
+            "order": "higher",
+            "min": 0,
+            "max": 1000000,
+            "unit": "pts",
+            "visibility": "public",
+        },
+    ],
+    "achievements": [
+        {
+            "id": "first-run",
+            "name": "First run",
+            "description": "Finish a run",
+            "points": 10,
+            "target": 1,
+        },
+    ],
 }
 with open(os.path.join(game_dir, "manifest.json"), "w", encoding="utf-8") as f:
     json.dump(manifest, f, indent=2)
@@ -789,6 +811,107 @@ case "$pub_events" in
     submitted,approved*) echo "ok   publisher_application_events: $pub_events" ;;
     *) echo "FAIL publisher_application_events=$pub_events (expected submitted,approved)" >&2; exit 1 ;;
 esac
+
+echo "== cloud definitions reconcile (Sprint 136) =="
+"$SCRIPT_DIR/sync-cloud-defs.sh" --dry-run >"$TMP/sync-dry.log" 2>&1 || {
+    cat "$TMP/sync-dry.log" >&2; exit 1; }
+grep -E '^(plan|summary)' "$TMP/sync-dry.log"
+"$SCRIPT_DIR/sync-cloud-defs.sh" >"$TMP/sync.log" 2>&1 || {
+    cat "$TMP/sync.log" >&2; exit 1; }
+grep -E '^(ok|summary)' "$TMP/sync.log"
+"$SCRIPT_DIR/sync-cloud-defs.sh" >"$TMP/sync2.log" 2>&1 || {
+    cat "$TMP/sync2.log" >&2; exit 1; }
+grep -q 'titles=1' "$TMP/sync2.log" || { cat "$TMP/sync2.log" >&2; exit 1; }
+echo "ok   sync-cloud-defs.sh reconcile is idempotent (second run succeeds)"
+lb_defs="$(compose exec -T postgres psql -U keycloak -d playos_leaderboards -tAc \
+    "select count(*) from leaderboard_defs where title='com.example.rehearsal'" | tr -d '[:space:]')"
+[ "${lb_defs:-0}" -eq 1 ] || { echo "FAIL leaderboard_defs rows=${lb_defs:-0} (expected 1)" >&2; exit 1; }
+echo "ok   leaderboard_defs has com.example.rehearsal/high"
+ach_defs="$(compose exec -T postgres psql -U keycloak -d playos_achievements -tAc \
+    "select count(*) from achievement_defs where title='com.example.rehearsal'" | tr -d '[:space:]')"
+[ "${ach_defs:-0}" -eq 1 ] || { echo "FAIL achievement_defs rows=${ach_defs:-0} (expected 1)" >&2; exit 1; }
+echo "ok   achievement_defs has com.example.rehearsal/first-run"
+
+echo "== cloud leaderboards/achievements round-trip (Sprint 136) =="
+SSL_CERT_FILE="$TMP/caddy-root.crt" python3 - "$TMP" "$ORIGIN" <<'PY'
+import json
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+tmp, origin = sys.argv[1], sys.argv[2]
+
+
+def req(method, path, payload=None, token=None):
+    data = json.dumps(payload).encode() if payload is not None else None
+    r = urllib.request.Request(origin + path, data=data, method=method)
+    if payload is not None:
+        r.add_header("Content-Type", "application/json")
+    if token:
+        r.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(r, timeout=30) as resp:
+            raw = resp.read()
+            return resp.status, json.loads(raw.decode() or "{}")
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode(errors="replace")
+        try:
+            return e.code, json.loads(raw)
+        except ValueError:
+            return e.code, {"raw": raw}
+
+
+tok_req = urllib.request.Request(
+    origin + "/realms/playos/protocol/openid-connect/token",
+    data=urllib.parse.urlencode({
+        "grant_type": "password", "client_id": "playos-device",
+        "username": "s27-player", "password": "S27-Player-Pass-1!",
+        "scope": "openid"}).encode(),
+    headers={"Content-Type": "application/x-www-form-urlencoded"})
+with urllib.request.urlopen(tok_req, timeout=25) as r:
+    access = json.loads(r.read().decode())["access_token"]
+
+status, lb_ticket_doc = req("POST", "/api/v1/tickets",
+    {"service": "leaderboards", "title": "com.example.rehearsal"}, access)
+assert status == 200 and lb_ticket_doc.get("ticket"), (status, lb_ticket_doc)
+lb_ticket = lb_ticket_doc["ticket"]
+
+status, boards = req("GET", "/api/v1/leaderboards/com.example.rehearsal", token=lb_ticket)
+assert status == 200 and [b["id"] for b in boards.get("boards", [])] == ["high"], (status, boards)
+status, submitted = req("POST", "/api/v1/leaderboards/com.example.rehearsal/high/scores",
+    {"score": 123.0}, lb_ticket)
+assert status == 200 and submitted.get("improved") is True \
+    and submitted.get("personal_best") == 123 and submitted.get("rank") == 1, (status, submitted)
+status, again = req("POST", "/api/v1/leaderboards/com.example.rehearsal/high/scores",
+    {"score": 50.0}, lb_ticket)
+assert status == 200 and again.get("improved") is False \
+    and again.get("personal_best") == 123, (status, again)
+status, view = req("GET",
+    "/api/v1/leaderboards/com.example.rehearsal/high?limit=10&around=1", token=lb_ticket)
+assert status == 200 and view.get("total") == 1 \
+    and view["entries"][0]["is_me"] is True \
+    and view["entries"][0]["score"] == 123, (status, view)
+print("ok   leaderboards: ticket -> definitions -> best-only submit -> leaderboard view")
+
+status, ach_ticket_doc = req("POST", "/api/v1/tickets",
+    {"service": "achievements", "title": "com.example.rehearsal"}, access)
+assert status == 200 and ach_ticket_doc.get("ticket"), (status, ach_ticket_doc)
+ach_ticket = ach_ticket_doc["ticket"]
+status, unlocked = req("POST",
+    "/api/v1/achievements/com.example.rehearsal/first-run/unlock", {}, ach_ticket)
+assert status == 200 and unlocked.get("unlocked") is True \
+    and unlocked.get("first_time") is True, (status, unlocked)
+status, again = req("POST",
+    "/api/v1/achievements/com.example.rehearsal/first-run/unlock", {}, ach_ticket)
+assert status == 200 and again.get("first_time") is False, (status, again)
+status, listing = req("GET", "/api/v1/achievements/com.example.rehearsal", token=ach_ticket)
+items = {a["id"]: a for a in listing.get("achievements", [])}
+assert status == 200 and "first-run" in items \
+    and items["first-run"]["unlocked"] is True \
+    and items["first-run"]["unlocked_at"], (status, listing)
+print("ok   achievements: ticket -> unlock idempotent -> list shows unlocked")
+PY
 
 echo
 echo "PASS: local public-stack rehearsal completed"

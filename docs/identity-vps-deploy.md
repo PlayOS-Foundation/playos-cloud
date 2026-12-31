@@ -468,6 +468,32 @@ realm.
 `identity/scripts/test-public-local.sh`; the `savesd` container runs non-root 65532 with
 hardening, `mem_limit: 256m`, no host port and `GET /healthz`.
 
+## 8e. Cloud definitions reconcile (`sync-cloud-defs.sh`, Sprint 136)
+
+Leaderboard and achievement definitions are not created by submissions: the services
+return `404 unknown_title` until the published manifest's `leaderboards`/`achievements`
+are imported (`leaderboardd`/`achievementd` `import-def`). After publishing a package
+that declares them (or after fixing its manifest), reconcile the live catalog:
+
+```sh
+cd /opt/playos-cloud/identity
+./scripts/sync-cloud-defs.sh --dry-run     # print the plan (latest published version per app)
+./scripts/sync-cloud-defs.sh              # import definitions for every title with them
+./scripts/sync-cloud-defs.sh --app com.example.cloud-demo   # one title
+```
+
+The script reads `playos_marketplace.packages` (latest published version per `app_id`),
+mounts the manifest in a throwaway container and runs `leaderboardd import-def` /
+`achievementd import-def` with `--tenant "${PLAYOS_TENANT:-playos}"` (must be in
+`PLAYOS_TENANTS`). Re-running is an idempotent upsert; a board whose
+`score_type`/`order`/`min`/`max` changed on an existing id fails with a per-title
+`FAIL` line and a non-zero exit. Titles without cloud definitions are reported `skip`.
+No schema change, so no extra backup step; `public-smoke.sh` and `security-audit.sh`
+are unaffected. To verify a title afterwards, mint a ticket (`service=leaderboards` or
+`achievements`) and call the endpoint — `unknown_title` disappears once the import is
+done. (2026-12-31: `com.example.cloud-demo` definitions were imported by hand with
+`import-def` before this script existed; running the reconcile over it is a no-op.)
+
 ## 9. Wire the ROG Ally
 
 Back up `/data/config/universe-*`, then set:

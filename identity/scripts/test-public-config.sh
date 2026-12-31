@@ -197,6 +197,45 @@ else
     bad "playos.css missing PlayOS shell styling"
 fi
 
+# ── cloud definitions reconcile script (Sprint 136) ─────────────────────
+sync_script="$IDENTITY_DIR/scripts/sync-cloud-defs.sh"
+if [ -x "$sync_script" ] && bash -n "$sync_script" 2>/dev/null; then
+    ok "sync-cloud-defs.sh exists and passes bash -n"
+else
+    bad "sync-cloud-defs.sh missing or invalid"
+fi
+if help_out="$("$sync_script" --help 2>&1)" \
+    && printf '%s' "$help_out" | grep -q -- '--dry-run' \
+    && printf '%s' "$help_out" | grep -q -- '--app' \
+    && printf '%s' "$help_out" | grep -q -- '--tenant'; then
+    ok "sync-cloud-defs.sh --help documents --dry-run/--app/--tenant"
+else
+    bad "sync-cloud-defs.sh --help is missing flags or failed"
+fi
+set +e
+"$sync_script" --bogus >/dev/null 2>&1
+bogus_rc=$?
+"$sync_script" --tenant 'Bad Name' >/dev/null 2>&1
+tenant_rc=$?
+set -e
+if [ "$bogus_rc" -eq 2 ] && [ "$tenant_rc" -eq 2 ]; then
+    ok "sync-cloud-defs.sh rejects unknown arguments and invalid tenants"
+else
+    bad "sync-cloud-defs.sh argument validation (bogus=$bogus_rc tenant=$tenant_rc, expected 2)"
+fi
+if grep -q 'import-def' "$sync_script" && grep -q 'leaderboardd' "$sync_script" \
+    && grep -q 'achievementd' "$sync_script"; then
+    ok "sync-cloud-defs.sh imports definitions via leaderboardd/achievementd import-def"
+else
+    bad "sync-cloud-defs.sh does not call import-def for both services"
+fi
+if grep -q 'sync-cloud-defs.sh' "$IDENTITY_DIR/../docs/cloud-services-selfhost.md" \
+    && grep -q 'sync-cloud-defs.sh' "$IDENTITY_DIR/../docs/identity-vps-deploy.md"; then
+    ok "runbooks document sync-cloud-defs.sh"
+else
+    bad "selfhost or VPS runbook does not mention sync-cloud-defs.sh"
+fi
+
 echo
 if [ "$fail" -ne 0 ]; then
     echo "public config checks FAILED" >&2

@@ -104,6 +104,7 @@ chmod 600 .env
 ./scripts/update-public-origin.sh  # user-preserving live realm origin/hardening update
 ./scripts/public-smoke.sh        # off-LAN DNS/TLS/issuer/admin-blocked/session checks
 ./scripts/test-public-local.sh   # Sprint 103 disposable local public-stack rehearsal
+./scripts/sync-cloud-defs.sh     # Sprint 136 reconcile leaderboard/achievement defs from the published catalog
 ```
 
 ### Local public-stack rehearsal (no VPS/router needed)
