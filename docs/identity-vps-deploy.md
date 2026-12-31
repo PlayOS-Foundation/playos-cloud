@@ -419,6 +419,55 @@ Publisher approval grants the Keycloak `publisher` realm role through `accountd`
 Channel catalogs live at `/api/v1/marketplace/catalog.json?channel=beta|dev`; the
 official catalog stays prod-only.
 
+## 8d. Cloud saves service (`savesd`, Sprint 127/134)
+
+Adds the versioned cloud-saves service from Sprint 127 and its `playos_saves` database.
+This is an additive rollout; do not run `apply-realm.sh`/`FORCE_REALM_IMPORT=1` on a live
+realm.
+
+1. **Back up first:** `cd /opt/playos-cloud/identity && ./scripts/backup-postgres.sh`
+   (writes a restic snapshot and per-DB SQL dumps).
+2. **Pull and configure:** `git pull --ff-only` in `/opt/playos-cloud`. Add a generated
+   secret to `identity/.env` without printing it:
+
+   ```sh
+   if ! grep -q '^PLAYOS_SAVES_DB_PASSWORD=' .env; then
+     printf '\nPLAYOS_SAVES_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
+     chmod 600 .env
+   fi
+   ```
+
+   Optional quotas (`PLAYOS_SAVES_MAX_BYTES` default 4 MiB, `PLAYOS_SAVES_MAX_SLOTS` 32,
+   `PLAYOS_SAVES_MAX_TOTAL_BYTES` 64 MiB, `PLAYOS_SAVES_RATE_LIMIT_PER_MINUTE` 120) have
+   safe defaults in `identity/docker-compose.yml`.
+3. **Create the database/role on the existing cluster:**
+   `./scripts/init-cloud-db.sh saves` (fresh volumes create it via
+   `02-cloud-service-dbs.sh`). Adding the env var changes the `postgres` service
+   definition, so avoid a full `docker compose up` that would recreate Postgres now.
+4. **Start only the new service and refresh Caddy** (the Caddyfile is a single-file bind
+   mount, so force-recreate to remount the new inode and pick up `/api/v1/saves/*`):
+
+   ```sh
+   docker compose --env-file versions.lock --env-file .env up -d --no-deps --build savesd
+   docker compose --env-file versions.lock --env-file .env up -d --force-recreate --no-deps caddy
+   ```
+
+5. **Verify:** `docker compose ... ps` shows `savesd` healthy; an unauthenticated
+   `curl -s -o /dev/null -w '%{http_code}' https://auth.playos.dev/api/v1/saves/probe`
+   returns `401`; a test account's `playos-device` password grant → accountd
+   `POST /api/v1/tickets` (`service=saves`) → PUT/list/download/409-conflict/v2/DELETE
+   round-trip succeeds (delete the test slot and temporary test user afterwards);
+   `./scripts/public-smoke.sh https://auth.playos.dev` passes (includes the 401 check);
+   `./scripts/security-audit.sh` reports 0 failures; `./scripts/backup-postgres.sh` then
+   `./scripts/restore-drill.sh` includes `playos_saves` with `save_slots`.
+6. **Rollback:** stop savesd (`up -d --scale savesd=0` or remove the service from compose),
+   restore the previous Caddyfile/Caddy recreate; `playos_saves` is isolated from the
+   other databases and can be dropped/restored independently.
+
+`e2e`/smoke note: the disposable full stack exercises the same flow via
+`identity/scripts/test-public-local.sh`; the `savesd` container runs non-root 65532 with
+hardening, `mem_limit: 256m`, no host port and `GET /healthz`.
+
 ## 9. Wire the ROG Ally
 
 Back up `/data/config/universe-*`, then set:
