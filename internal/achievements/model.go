@@ -91,13 +91,22 @@ func ParseManifest(title string, data []byte) ([]Definition, error) {
 	}
 	seen := make(map[string]bool, len(doc.Achievements))
 	out := make([]Definition, 0, len(doc.Achievements))
-	for i, a := range doc.Achievements {
-		if a.Points == nil || a.Target == nil {
-			return nil, fmt.Errorf("%w: achievement[%d] requires points and target", ErrInvalidDefinition, i)
+	for _, a := range doc.Achievements {
+		// The manifest contract requires points and target, but older published
+		// manifests (e.g. cloud-demo 1.0.1) omit them. An omitted points defaults
+		// to 0 and an omitted target to 1 (unlock-once); explicit values are still
+		// validated below.
+		points := 0
+		if a.Points != nil {
+			points = *a.Points
+		}
+		target := 1.0
+		if a.Target != nil {
+			target = *a.Target
 		}
 		d := Definition{
 			Title: title, ID: a.ID, Name: a.Name, Description: a.Description,
-			Icon: a.Icon, Hidden: a.Hidden, Points: *a.Points, Target: *a.Target,
+			Icon: a.Icon, Hidden: a.Hidden, Points: points, Target: target,
 		}
 		if err := ValidateDefinition(d); err != nil {
 			return nil, err

@@ -93,14 +93,26 @@ func TestParseManifestValidation(t *testing.T) {
 	if err != nil || len(defs) != 2 || defs[0].ID != "first-boss" || !defs[1].Hidden || defs[1].Points != 25 {
 		t.Fatalf("defs=%+v err=%v", defs, err)
 	}
+	// Missing points/target are accepted with defaults (points 0, target 1):
+	// older published manifests omit them and the server defaults them (S136).
+	defaults, err := ParseManifest("com.example.game", []byte(`{"achievements":[{"id":"a","name":"A"}]}`))
+	if err != nil || len(defaults) != 1 || defaults[0].Points != 0 || defaults[0].Target != 1 {
+		t.Fatalf("missing points/target defaults: defs=%+v err=%v", defaults, err)
+	}
+	noTarget, err := ParseManifest("com.example.game", []byte(`{"achievements":[{"id":"a","name":"A","points":10}]}`))
+	if err != nil || len(noTarget) != 1 || noTarget[0].Points != 10 || noTarget[0].Target != 1 {
+		t.Fatalf("missing target default: defs=%+v err=%v", noTarget, err)
+	}
+	noPoints, err := ParseManifest("com.example.game", []byte(`{"achievements":[{"id":"a","name":"A","target":100}]}`))
+	if err != nil || len(noPoints) != 1 || noPoints[0].Points != 0 || noPoints[0].Target != 100 {
+		t.Fatalf("missing points default: defs=%+v err=%v", noPoints, err)
+	}
 	bad := []struct {
 		name string
 		data []byte
 	}{
 		{"bad json", []byte("{")},
 		{"id mismatch", manifestJSON(t, "other.game", map[string]any{"id": "a", "name": "A", "points": 1, "target": 1})},
-		{"missing points", []byte(`{"achievements":[{"id":"a","name":"A","target":1}]}`)},
-		{"missing target", []byte(`{"achievements":[{"id":"a","name":"A","points":1}]}`)},
 		{"negative points", manifestJSON(t, "com.example.game", map[string]any{"id": "a", "name": "A", "points": -1, "target": 1})},
 		{"zero target", manifestJSON(t, "com.example.game", map[string]any{"id": "a", "name": "A", "points": 1, "target": 0})},
 		{"bad icon", manifestJSON(t, "com.example.game", map[string]any{"id": "a", "name": "A", "icon": "/abs.png", "points": 1, "target": 1})},
