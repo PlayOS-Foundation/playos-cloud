@@ -18,6 +18,7 @@ on:
       - "Dockerfile.web"
       - "Dockerfile.leaderboardd"
       - "Dockerfile.achievementd"
+      - "Dockerfile.savesd"
       - ".dockerignore"
       - ".github/workflows/account.yml"
   pull_request:
@@ -37,6 +38,7 @@ on:
       - "Dockerfile.web"
       - "Dockerfile.leaderboardd"
       - "Dockerfile.achievementd"
+      - "Dockerfile.savesd"
       - ".dockerignore"
       - ".github/workflows/account.yml"
   workflow_dispatch:
@@ -82,6 +84,7 @@ jobs:
           python3 -c "import yaml; yaml.safe_load(open('api/openapi.yaml')); print('openapi ok')"
           python3 -c "import yaml; yaml.safe_load(open('api/leaderboards.yaml')); print('leaderboards openapi ok')"
           python3 -c "import yaml; yaml.safe_load(open('api/achievements.yaml')); print('achievements openapi ok')"
+          python3 -c "import yaml; yaml.safe_load(open('api/saves.yaml')); print('saves openapi ok')"
 
       - name: Build mock and daemon
         run: |
@@ -115,6 +118,9 @@ jobs:
       - name: Build achievements container
         run: docker build -t playos-achievementd-ci -f Dockerfile.achievementd .
 
+      - name: Build saves container
+        run: docker build -t playos-savesd-ci -f Dockerfile.savesd .
+
       - name: Cleanup
         if: always()
-        run: docker image rm -f playos-accountd-ci playos-web-ci playos-leaderboardd-ci playos-achievementd-ci || true
+        run: docker image rm -f playos-accountd-ci playos-web-ci playos-leaderboardd-ci playos-achievementd-ci playos-savesd-ci || true

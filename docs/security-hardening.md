@@ -37,7 +37,7 @@ the full mode runs on the VPS). Never print or commit `.env` values, tokens or s
   `cap_add` (Postgres entrypoint caps; Caddy `NET_BIND_SERVICE`), read-only rootfs +
   tmpfs, memory/CPU/pids limits, healthchecks where image tools allow, and Compose
   `x-logging` rotation (10 MB × 5). The Go service images (playos-cloud accountd/web/
-  leaderboardd/achievementd and playos-marketplace marketplaced) run as uid/gid 65532;
+  leaderboardd/achievementd/savesd and playos-marketplace marketplaced) run as uid/gid 65532;
   `/srv/marketplace` is owned `65532:65532` (dirs 755) and the store-key seed is owned
   `65532:65532` mode 600 (dir `marketplace/` 700); `security-audit.sh` checks the
   separate ext4 mount, ownership and <80% usage (S118).

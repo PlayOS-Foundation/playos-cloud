@@ -150,6 +150,17 @@ else
 fi
 rm -f "$ac_body"
 
+# Cloud saves route is public but requires a game ticket (401 JSON without one).
+sv_body="$(mktemp)"
+sv_code="$(curl -sS "${CURL_TLS[@]}" --max-time 15 -o "$sv_body" -w '%{http_code}' \
+    "$ORIGIN/api/v1/saves/probe" 2>/dev/null || echo 000)"
+if [ "$sv_code" = "401" ] && grep -q '"unauthenticated"' "$sv_body"; then
+    ok "/api/v1/saves/* requires a ticket (HTTP 401 JSON)"
+else
+    bad "/api/v1/saves/* returned HTTP $sv_code (expected 401 unauthenticated)"
+fi
+rm -f "$sv_body"
+
 # TLS certificate validity (public CA, matching hostname).
 if command -v openssl >/dev/null 2>&1; then
     OPENSSL_CA=()

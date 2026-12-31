@@ -1,0 +1,255 @@
+openapi: 3.0.3
+info:
+  title: PlayOSUniverse P3 Cloud Saves API
+  version: "1"
+  description: |
+    Ticket-authenticated versioned save-slot service (Sprint 127). Game
+    clients send a short-lived Ed25519 ticket from the account service with
+    `aud=saves`, `tenant`, `title` (game id) and `sub` (account). Slots are
+    scoped by `(tenant, title, account, slot)`; payloads are opaque bytes
+    exchanged as canonical base64 JSON and capped at 4 MiB per slot (32 slots
+    and 64 MiB total per account/title by default). Writes require a matching
+    `base_version` and never overwrite a stale slot (409 conflict with
+    `current`).
+servers:
+  - url: https://auth.playos.dev
+paths:
+  /healthz:
+    get:
+      summary: Service health
+      responses:
+        '200':
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, service]
+                properties:
+                  ok: { type: boolean }
+                  service: { type: string, enum: [saves] }
+        '503':
+          description: Database unavailable
+  /api/v1/saves/{title}:
+    get:
+      summary: List save slot metadata for the caller
+      parameters:
+        - $ref: '#/components/parameters/title'
+      security:
+        - bearerTicket: []
+      responses:
+        '200':
+          description: Slot metadata list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [title, slots, count, total_bytes]
+                properties:
+                  title: { type: string }
+                  slots:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SlotMeta'
+                  count: { type: integer }
+                  total_bytes: { type: integer, format: int64 }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/saves/{title}/{slot}:
+    get:
+      summary: Download a save slot payload
+      parameters:
+        - $ref: '#/components/parameters/title'
+        - $ref: '#/components/parameters/slot'
+      security:
+        - bearerTicket: []
+      responses:
+        '200':
+          description: Slot metadata plus base64 payload
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SlotMeta'
+                  - type: object
+                    required: [payload_base64]
+                    properties:
+                      payload_base64:
+                        type: string
+                        description: Canonical base64 payload (decoded size == size).
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      summary: Upload/create a save slot (base-version checked)
+      parameters:
+        - $ref: '#/components/parameters/title'
+        - $ref: '#/components/parameters/slot'
+      security:
+        - bearerTicket: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base_version, sha256, payload_base64]
+              additionalProperties: false
+              properties:
+                base_version:
+                  type: integer
+                  minimum: 0
+                  description: 0 to create; otherwise the current server version.
+                sha256:
+                  type: string
+                  pattern: '^[0-9a-f]{64}$'
+                payload_base64:
+                  type: string
+      responses:
+        '200':
+          description: Slot metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlotMeta'
+        '400':
+          description: invalid_request or checksum_mismatch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: conflict (with current) or quota_exceeded
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - allOf:
+                      - $ref: '#/components/schemas/Error'
+                      - type: object
+                        properties:
+                          current:
+                            nullable: true
+                            allOf:
+                              - $ref: '#/components/schemas/SlotMeta'
+                  - $ref: '#/components/schemas/Error'
+        '413':
+          description: too_large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: rate_limited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: Delete a save slot (base-version checked)
+      parameters:
+        - $ref: '#/components/parameters/title'
+        - $ref: '#/components/parameters/slot'
+        - name: base_version
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+      security:
+        - bearerTicket: []
+      responses:
+        '204':
+          description: Deleted (or already absent)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: conflict (with current)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, message, current]
+                properties:
+                  error: { type: string, enum: [conflict] }
+                  message: { type: string }
+                  current:
+                    nullable: true
+                    allOf:
+                      - $ref: '#/components/schemas/SlotMeta'
+        '429':
+          description: rate_limited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerTicket:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    title:
+      name: title
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,63}$' }
+    slot:
+      name: slot
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,63}$' }
+  schemas:
+    SlotMeta:
+      type: object
+      required: [slot, version, sha256, size, updated_at]
+      properties:
+        slot: { type: string }
+        version: { type: integer, minimum: 1 }
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        size: { type: integer, format: int64 }
+        updated_at: { type: integer, format: int64, description: Unix epoch seconds }
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error: { type: string }
+        message: { type: string }
+  responses:
+    BadRequest:
+      description: invalid_request / checksum_mismatch
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: unauthenticated
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: forbidden (ticket title does not match path)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: not_found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

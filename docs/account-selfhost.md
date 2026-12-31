@@ -136,7 +136,7 @@ Game `Ticket` replies and trusted-shell
 `ServiceTicket` replies now include the additive `base_url` field (the configured
 `universe-url`) and, for game tickets, `title` (the bound game id). Games never
 supply a title or base URL; `libplayos` reads them from the reply and sends the
-`Authorization: Bearer <ticket>` request to `/api/v1/{leaderboards,achievements}/*`.
+`Authorization: Bearer <ticket>` request to `/api/v1/{leaderboards,achievements,saves}/*`.
 An older daemon without `base_url`/`title` makes cloud calls fall back to local
 state (`-ENOTSUP` internally, local-first success from the game API).
 

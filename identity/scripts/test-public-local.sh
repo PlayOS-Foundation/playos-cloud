@@ -97,6 +97,7 @@ ACCOUNT_DB_PASSWORD=local-public-account-password
 ACCOUNTD_CLIENT_SECRET=local-public-accountd-secret
 PLAYOS_LEADERBOARDS_DB_PASSWORD=local-public-leaderboards-password
 PLAYOS_ACHIEVEMENTS_DB_PASSWORD=local-public-achievements-password
+PLAYOS_SAVES_DB_PASSWORD=local-public-saves-password
 PLAYOS_REGISTER_RATE_LIMIT=20
 PLAYOS_TENANTS="playos=$ORIGIN/realms/playos|http://keycloak:8080/realms/playos/protocol/openid-connect/certs"
 PLAYOS_ALLOWED_CLIENTS=playos-device,playos-web,playos-cli
@@ -237,6 +238,69 @@ def open_url(url, data=None):
         body = e.read().decode(errors="replace")
         print(f"HTTP {e.code} for {req.full_url}: {body[:1200]}", file=sys.stderr)
         raise
+
+# Sprint 127: cloud saves full-stack round-trip (ticket -> savesd via Caddy).
+def save_req(method, path, payload=None, token=None):
+    data = json.dumps(payload).encode() if payload is not None else None
+    req = urllib.request.Request(origin + path, data=data, method=method)
+    if payload is not None:
+        req.add_header("Content-Type", "application/json")
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            raw = r.read()
+            return r.status, json.loads(raw.decode() or "{}")
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode(errors="replace")
+        try:
+            return e.code, json.loads(raw)
+        except ValueError:
+            return e.code, {"raw": raw}
+
+token_req = urllib.request.Request(
+    origin + "/realms/playos/protocol/openid-connect/token",
+    data=urllib.parse.urlencode({
+        "grant_type": "password", "client_id": "playos-device",
+        "username": "s27-player", "password": "S27-Player-Pass-1!",
+        "scope": "openid"}).encode(),
+    headers={"Content-Type": "application/x-www-form-urlencoded"})
+with urllib.request.urlopen(token_req, timeout=25) as r:
+    access_token = json.loads(r.read().decode())["access_token"]
+status, ticket_doc = save_req("POST", "/api/v1/tickets",
+    {"service": "saves", "title": "com.example.cloud-demo"}, access_token)
+assert status == 200 and ticket_doc.get("ticket"), (status, ticket_doc)
+ticket = ticket_doc["ticket"]
+slot_path = "/api/v1/saves/com.example.cloud-demo/autosave"
+def put_save(base, body):
+    raw = body.encode()
+    import base64 as _b64, hashlib as _hashlib
+    return save_req("PUT", slot_path, {
+        "base_version": base,
+        "sha256": _hashlib.sha256(raw).hexdigest(),
+        "payload_base64": _b64.b64encode(raw).decode()}, ticket)
+
+status, saved = put_save(0, "local rehearsal v1")
+assert status == 200 and saved.get("version") == 1, (status, saved)
+status, listed = save_req("GET", "/api/v1/saves/com.example.cloud-demo", token=ticket)
+assert status == 200 and listed.get("count") == 1 and listed["slots"][0]["slot"] == "autosave", (status, listed)
+status, down = save_req("GET", slot_path, token=ticket)
+assert status == 200 and down.get("version") == 1 and down.get("payload_base64"), (status, down)
+status, conflict = put_save(0, "stale write")
+assert status == 409 and conflict.get("error") == "conflict" and conflict.get("current", {}).get("version") == 1, (status, conflict)
+status, saved2 = put_save(1, "local rehearsal v2")
+assert status == 200 and saved2.get("version") == 2, (status, saved2)
+del_req = urllib.request.Request(origin + slot_path + "?base_version=2", method="DELETE")
+del_req.add_header("Authorization", "Bearer " + ticket)
+try:
+    with urllib.request.urlopen(del_req, timeout=25) as r:
+        del_status = r.status
+except urllib.error.HTTPError as e:
+    del_status = e.code
+assert del_status == 204, del_status
+status, _ = save_req("GET", slot_path, token=ticket)
+assert status == 404, status
+print("ok   cloud saves ticket -> savesd round-trip (upload/list/download/conflict/delete)")
 
 # Sign in through the BFF using the contract-test player user.
 url, status, page = open_url(origin + "/auth/login?next=/")

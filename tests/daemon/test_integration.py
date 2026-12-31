@@ -288,6 +288,12 @@ def main():
         assert r["ok"] and r["ticket"] and r["expires_in"] > 0, r
         assert r["base_url"] == f"https://127.0.0.1:{MOCK_PORT}", r
         assert r["ticket"].count(".") == 2, r
+        # S127: the generic service path also serves cloud-save tickets.
+        r = daemon_request(sock, {"v": 1, "type": "ServiceTicket",
+                                  "profile_id": "u5", "service": "saves",
+                                  "title": "com.example.cloud-demo"})
+        assert r["ok"] and r["ticket"] and r["expires_in"] > 0, r
+        assert r["base_url"] == f"https://127.0.0.1:{MOCK_PORT}", r
         r = daemon_request(sock, {"v": 1, "type": "ServiceTicket",
                                   "profile_id": "u5", "service": "leaderboards",
                                   "title": "bad/title"})

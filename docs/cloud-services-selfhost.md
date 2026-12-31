@@ -2,7 +2,8 @@
 
 This guide describes the shared pattern for PlayOSUniverse cloud services beyond P1
 accounts: **P4 leaderboards** (`leaderboardd`, Sprint 110), **P5 achievements**
-(`achievementd`, Sprint 111) and future P2/P3/P6 services. The contract is
+(`achievementd`, Sprint 111), **P3 cloud saves** (`savesd`, Sprint 127) and future
+P2/P6 services. The contract is
 [Part XV-A — Cloud Services](../../playos-spec/src/cloud-services.md).
 
 Every service is a separate Go binary, PostgreSQL database/role and Caddy route prefix
@@ -160,6 +161,39 @@ and `POST /api/v1/achievements/{title}/{id}/progress` (`{"value": number}`).
 - **Smoke/OpenAPI:** `public-smoke.sh` checks 401 JSON on `/api/v1/achievements/*`;
   `test-public-config.sh` checks the Caddy route ordering; OpenAPI is
   `api/achievements.yaml`.
+
+## P3 cloud saves service (Sprint 127)
+
+`cmd/savesd` implements the versioned cloud saves API on the shared scaffold:
+`GET /api/v1/saves/{title}` (slot metadata), `GET/PUT/DELETE
+/api/v1/saves/{title}/{slot}` (download/upload/delete; payloads are canonical base64
+JSON, `PUT` carries `base_version`/`sha256`/`payload_base64`, `DELETE` takes
+`?base_version=N`). Contract details and conflict semantics are in
+`playos-spec/src/sprints/Sprint-127.md` and `api/saves.yaml`.
+
+- **Database/role:** `playos_saves`; set `PLAYOS_SAVES_DB_PASSWORD` in
+  `identity/.env`, then run `./scripts/init-cloud-db.sh saves` on an existing cluster
+  (fresh volumes create it via `02-cloud-service-dbs.sh`, and `backup-postgres.sh`
+  discovers the `playos_%` database automatically).
+- **Compose/Caddy:** service `savesd` (internal 8080, no host port, `mem_limit: 256m`,
+  hardening anchor) with `caddy.depends_on: savesd: condition: service_healthy`; Caddy
+  route `handle /api/v1/saves/*` **before** `handle /api/*`.
+- **Limits/config:** defaults `PLAYOS_SAVES_MAX_BYTES=4194304` (4 MiB decoded per slot),
+  `PLAYOS_SAVES_MAX_SLOTS=32`, `PLAYOS_SAVES_MAX_TOTAL_BYTES=67108864` per
+  `(tenant,title,account)`, and `PLAYOS_SAVES_RATE_LIMIT_PER_MINUTE=120` for writes;
+  upload bodies are bounded to base64(max bytes)+4 KiB and responses to 16 MiB.
+- **Versioning/conflict:** versions start at 1 and increment per successful upload;
+  `base_version` must match the current version (`0` on create) or the service returns
+  `409 conflict` with `current` metadata, never overwriting a stale slot. Quota failures
+  are `409 quota_exceeded`, oversized bodies `413 too_large`, checksum/base64 validation
+  failures `400`.
+- **Auth:** tickets must have `aud=saves`; tenant/account/title come only from verified
+  claims; `{title}` must equal the ticket title. `libplayos` keeps the local-first mirror
+  under `<saves>/.playos/cloud/saves/` (see `playos-tools/docs/cloud-services.md`).
+- **Smoke/OpenAPI:** `scripts/public-smoke.sh` checks `/api/v1/saves/*` rejects
+  unauthenticated requests with 401 JSON; `test-public-config.sh` asserts the Caddy route
+  ordering; `test-public-local.sh` runs a ticket → upload/list/download/conflict/delete
+  round-trip over the disposable public stack; OpenAPI is `api/saves.yaml`.
 
 ## Backups and restore
 

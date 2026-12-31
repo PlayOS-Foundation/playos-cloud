@@ -23,6 +23,7 @@ else
 fi
 lb_line="$(grep -nF 'handle /api/v1/leaderboards/*' "$caddy" | head -1 | cut -d: -f1 || true)"
 ach_line="$(grep -nF 'handle /api/v1/achievements/*' "$caddy" | head -1 | cut -d: -f1 || true)"
+sv_line="$(grep -nF 'handle /api/v1/saves/*' "$caddy" | head -1 | cut -d: -f1 || true)"
 api_line="$(grep -nF 'handle /api/*' "$caddy" | head -1 | cut -d: -f1 || true)"
 if [ -n "$lb_line" ] && [ -n "$api_line" ] && [ "$lb_line" -lt "$api_line" ]; then
     ok "Caddyfile routes /api/v1/leaderboards/* before /api/*"
@@ -33,6 +34,11 @@ if [ -n "$ach_line" ] && [ -n "$api_line" ] && [ "$ach_line" -lt "$api_line" ]; 
     ok "Caddyfile routes /api/v1/achievements/* before /api/*"
 else
     bad "Caddyfile must route /api/v1/achievements/* before /api/*"
+fi
+if [ -n "$sv_line" ] && [ -n "$api_line" ] && [ "$sv_line" -lt "$api_line" ]; then
+    ok "Caddyfile routes /api/v1/saves/* before /api/*"
+else
+    bad "Caddyfile must route /api/v1/saves/* before /api/*"
 fi
 if grep -q 'PLAYOS_WEB_DOMAIN' "$caddy"; then
     bad "public Caddyfile still references PLAYOS_WEB_DOMAIN"
@@ -90,6 +96,7 @@ for expected in \
     'PLAYOS_TICKET_ISSUER=https://auth.playos.dev' \
     'PLAYOS_LEADERBOARDS_DB_PASSWORD=change-me-strong-leaderboards-db-password' \
     'PLAYOS_ACHIEVEMENTS_DB_PASSWORD=change-me-strong-achievements-db-password' \
+    'PLAYOS_SAVES_DB_PASSWORD=change-me-strong-saves-db-password' \
     'MARKETPLACE_DOMAIN=store.playos.dev' \
     'PLAYOS_MARKETPLACE_DB_PASSWORD=change-me-strong-marketplace-db-password' \
     'PLAYOS_MARKETPLACE_PUBLIC_BASE_URL=https://store.playos.dev' \

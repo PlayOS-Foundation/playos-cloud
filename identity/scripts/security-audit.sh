@@ -53,10 +53,10 @@ if [ "$STATIC_MODE" = "1" ]; then
         ok "no :latest image tags"
     fi
 
-    # Compose hardening: 9 services (8 always-on + keycloak-tools) all inherit the anchor.
+    # Compose hardening: 10 services (9 always-on + keycloak-tools) all inherit the anchor.
     svc_count=$(grep -c '<<: \*default-hardening' "$compose_file" || true)
-    [ "$svc_count" -ge 9 ] && ok "Compose hardening anchor on all services ($svc_count)" \
-        || bad "Compose hardening anchor missing on some services ($svc_count/9)"
+    [ "$svc_count" -ge 10 ] && ok "Compose hardening anchor on all services ($svc_count)" \
+        || bad "Compose hardening anchor missing on some services ($svc_count/10)"
     grep -q '^  marketplaced:' "$compose_file" && grep -q 'PLAYOS_MARKETPLACE_DB_PASSWORD' "$compose_file" \
         && grep -q 'MARKETPLACE_DOMAIN' "$compose_file" \
         && ok "Compose has the marketplace service/DB env/domain wiring" \
@@ -70,7 +70,7 @@ if [ "$STATIC_MODE" = "1" ]; then
     for needle in 'no-new-privileges:true' 'cap_drop' 'read_only: true' 'mem_limit' 'pids_limit' 'x-logging:'; do
         grep -qF -- "$needle" "$compose_file" && ok "Compose contains $needle" || bad "Compose missing $needle"
     done
-    for df in Dockerfile Dockerfile.web Dockerfile.leaderboardd Dockerfile.achievementd; do
+    for df in Dockerfile Dockerfile.web Dockerfile.leaderboardd Dockerfile.achievementd Dockerfile.savesd; do
         grep -q '^USER 65532:65532$' "$REPO_DIR/$df" && ok "$df non-root USER" || bad "$df missing non-root USER"
     done
     if [ -f "$REPO_DIR/../playos-marketplace/Dockerfile" ]; then

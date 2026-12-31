@@ -45,6 +45,9 @@
 	handle /api/v1/achievements/* {
 		reverse_proxy achievementd:8080
 	}
+	handle /api/v1/saves/* {
+		reverse_proxy savesd:8080
+	}
 	handle /api/* {
 		reverse_proxy accountd:8080
 	}
