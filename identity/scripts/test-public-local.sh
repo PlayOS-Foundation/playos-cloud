@@ -290,6 +290,27 @@ status, conflict = put_save(0, "stale write")
 assert status == 409 and conflict.get("error") == "conflict" and conflict.get("current", {}).get("version") == 1, (status, conflict)
 status, saved2 = put_save(1, "local rehearsal v2")
 assert status == 200 and saved2.get("version") == 2, (status, saved2)
+
+# Second account isolation: s27-default is seeded by the contract tests.
+t2_req = urllib.request.Request(
+    origin + "/realms/playos/protocol/openid-connect/token",
+    data=urllib.parse.urlencode({
+        "grant_type": "password", "client_id": "playos-device",
+        "username": "s27-default", "password": "S27-Default-Pass-1!",
+        "scope": "openid"}).encode(),
+    headers={"Content-Type": "application/x-www-form-urlencoded"})
+with urllib.request.urlopen(t2_req, timeout=25) as r:
+    token2 = json.loads(r.read().decode())["access_token"]
+status, ticket_doc2 = save_req("POST", "/api/v1/tickets",
+    {"service": "saves", "title": "com.example.cloud-demo"}, token2)
+assert status == 200 and ticket_doc2.get("ticket"), (status, ticket_doc2)
+ticket2 = ticket_doc2["ticket"]
+status, listed2 = save_req("GET", "/api/v1/saves/com.example.cloud-demo", token=ticket2)
+assert status == 200 and listed2.get("count") == 0, (status, listed2)
+status, _ = save_req("GET", slot_path, token=ticket2)
+assert status == 404, status
+print("ok   cloud saves account isolation (s27-player vs s27-default)")
+
 del_req = urllib.request.Request(origin + slot_path + "?base_version=2", method="DELETE")
 del_req.add_header("Authorization", "Bearer " + ticket)
 try:
