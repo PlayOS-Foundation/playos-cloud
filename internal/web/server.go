@@ -503,7 +503,7 @@ var activateTmpl = template.Must(template.New("activate").Parse(`<!doctype html>
 <title>Link your device — PlayOSUniverse</title>
 <meta name="theme-color" content="#06142e">
 <link rel="stylesheet" href="/assets/tokens.css?v=1">
-<link rel="stylesheet" href="/assets/style.css?v=5">
+<link rel="stylesheet" href="/assets/style.css?v=6">
 <link rel="stylesheet" href="/assets/auth.css?v=3">
 </head>
 <body>

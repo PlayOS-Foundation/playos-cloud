@@ -137,14 +137,16 @@ func TestActivatePageLoadsTokensAndBumpedStyleAsset(t *testing.T) {
 	html := string(body)
 	for _, want := range []string{
 		`href="/assets/tokens.css?v=1"`,
-		`href="/assets/style.css?v=5"`,
+		`href="/assets/style.css?v=6"`,
 		`href="/assets/auth.css?v=3"`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("/activate page missing %q", want)
 		}
 	}
-	if strings.Contains(html, "style.css?v=4") {
-		t.Fatalf("/activate page still references style.css?v=4")
+	for _, stale := range []string{"style.css?v=4", "style.css?v=5"} {
+		if strings.Contains(html, stale) {
+			t.Fatalf("/activate page still references %s", stale)
+		}
 	}
 }
