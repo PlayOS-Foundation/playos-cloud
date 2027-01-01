@@ -165,6 +165,9 @@ func newTestServerWith(t *testing.T, mutate func(*Config)) (*Server, *mockOIDC, 
 
 func TestLoginCallbackAndSession(t *testing.T) {
 	_, m, ts := newTestServer(t)
+	m.mu.Lock()
+	m.roles = []string{"player"}
+	m.mu.Unlock()
 	client := ts.Client()
 	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
@@ -238,7 +241,93 @@ func TestLoginCallbackAndSession(t *testing.T) {
 	if sess["authenticated"] != true || sess["email"] != "player@example.test" || sess["username"] != "player" {
 		t.Fatalf("session = %v", sess)
 	}
+	roles, ok := sess["roles"].([]any)
+	if !ok || len(roles) != 1 || roles[0] != "player" {
+		t.Fatalf("session roles = %v (want [player])", sess["roles"])
+	}
 	_ = client
+}
+
+// S142: /auth/session is additive with the caller's own realm roles; signed-out
+// sessions never carry roles, and roles are read-only (no other user's data).
+func TestSessionRolesAreCallerOnly(t *testing.T) {
+	_, m, ts := newTestServer(t)
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := ts.Client()
+
+	// Signed out: authenticated=false and no roles field.
+	resp, err := client.Get(ts.URL + "/auth/session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var anon map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&anon); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if anon["authenticated"] != false {
+		t.Fatalf("anon session = %v", anon)
+	}
+	if _, present := anon["roles"]; present {
+		t.Fatalf("signed-out session must not carry roles: %v", anon)
+	}
+
+	// Authenticated with publisher + admin roles: both returned verbatim.
+	m.mu.Lock()
+	m.roles = []string{"player", "publisher", "admin"}
+	m.mu.Unlock()
+	resp, err = noRedirect.Get(ts.URL + "/auth/login?next=/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	loc, _ := url.Parse(resp.Header.Get("Location"))
+	q := loc.Query()
+	m.mu.Lock()
+	m.challenge = q.Get("code_challenge")
+	m.nonce = q.Get("nonce")
+	m.mu.Unlock()
+	state := q.Get("state")
+	var stateCookie *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == stateCookieName {
+			stateCookie = c
+		}
+	}
+	req, _ := http.NewRequest("GET", ts.URL+"/auth/callback?code=test-code&state="+url.QueryEscape(state), nil)
+	req.AddCookie(stateCookie)
+	cbResp, err := noRedirect.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cbResp.Body.Close()
+	var sessionCookie *http.Cookie
+	for _, c := range cbResp.Cookies() {
+		if c.Name == sessionCookieName {
+			sessionCookie = c
+		}
+	}
+	req, _ = http.NewRequest("GET", ts.URL+"/auth/session", nil)
+	req.AddCookie(sessionCookie)
+	sResp, err := noRedirect.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sResp.Body.Close()
+	var sess map[string]any
+	if err := json.NewDecoder(sResp.Body).Decode(&sess); err != nil {
+		t.Fatal(err)
+	}
+	roles, ok := sess["roles"].([]any)
+	if !ok || len(roles) != 3 {
+		t.Fatalf("roles = %v", sess["roles"])
+	}
+	want := []string{"player", "publisher", "admin"}
+	for i, r := range want {
+		if roles[i] != r {
+			t.Fatalf("roles = %v want %v", roles, want)
+		}
+	}
 }
 
 func TestActivateRedirects(t *testing.T) {

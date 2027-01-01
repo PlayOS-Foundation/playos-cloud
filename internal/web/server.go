@@ -429,12 +429,17 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "authenticated": false})
 		return
 	}
+	roles := sess.Roles
+	if roles == nil {
+		roles = []string{}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"enabled":       true,
 		"authenticated": true,
 		"sub":           sess.Sub,
 		"email":         sess.Email,
 		"username":      sess.Username,
+		"roles":         roles,
 	})
 }
 
