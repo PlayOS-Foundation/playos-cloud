@@ -2,35 +2,35 @@
 
 @font-face {
   font-family: "Space Grotesk";
-  src: url("../fonts/SpaceGrotesk-SemiBold.ttf") format("truetype");
+  src: url("../fonts/SpaceGrotesk-SemiBold.woff2") format("woff2");
   font-weight: 600;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "Space Grotesk";
-  src: url("../fonts/SpaceGrotesk-Bold.ttf") format("truetype");
+  src: url("../fonts/SpaceGrotesk-Bold.woff2") format("woff2");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "IBM Plex Sans";
-  src: url("../fonts/IBMPlexSans-Regular.ttf") format("truetype");
+  src: url("../fonts/IBMPlexSans-Regular.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "IBM Plex Sans";
-  src: url("../fonts/IBMPlexSans-Medium.ttf") format("truetype");
+  src: url("../fonts/IBMPlexSans-Medium.woff2") format("woff2");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "IBM Plex Sans";
-  src: url("../fonts/IBMPlexSans-SemiBold.ttf") format("truetype");
+  src: url("../fonts/IBMPlexSans-SemiBold.woff2") format("woff2");
   font-weight: 600;
   font-style: normal;
   font-display: swap;
@@ -38,7 +38,7 @@
 
 :root {
   --playos-bg-deep: #06142e;
-  --playos-bg-mid: #0b2550;
+  --playos-bg-mid: #0a1d3d;
   --playos-surface: rgba(8, 24, 52, 0.72);
   --playos-surface-strong: rgba(12, 32, 66, 0.9);
   --playos-text: #edf3fb;
@@ -52,8 +52,8 @@
   --playos-outline-strong: rgba(144, 207, 255, 0.34);
   --playos-danger: #ff9d9d;
   --playos-danger-border: rgba(255, 120, 120, 0.4);
-  --playos-radius: 14px;
-  --playos-card-radius: 24px;
+  --playos-radius: 16px;
+  --playos-card-radius: 22px;
 }
 
 html.playos-html,
@@ -449,9 +449,13 @@ body#keycloak-bg.playos-auth::before {
   transition: color 0.15s ease, background 0.15s ease;
 }
 
-.pf-v5-c-button.pf-m-control:hover {
-  background: rgba(92, 200, 255, 0.12) !important;
-  color: var(--playos-cyan) !important;
+@media (hover: hover) and (pointer: fine) {
+  .pf-v5-c-button.pf-m-control:hover {
+    background: rgba(92, 200, 255, 0.12) !important;
+    color: var(--playos-cyan) !important;
+  }
+
+
 }
 
 .pf-v5-c-button.pf-m-control:focus-visible {
@@ -602,12 +606,16 @@ button[type="submit"].pf-v5-c-button.pf-m-primary {
   transition: filter 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
 
-.pf-v5-c-button.pf-m-primary:hover,
-input[type="submit"].pf-v5-c-button.pf-m-primary:hover,
-button[type="submit"].pf-v5-c-button.pf-m-primary:hover {
-  filter: brightness(1.08);
-  transform: translateY(-1px);
-  box-shadow: 0 18px 38px -14px rgba(56, 182, 255, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+@media (hover: hover) and (pointer: fine) {
+  .pf-v5-c-button.pf-m-primary:hover,
+  input[type="submit"].pf-v5-c-button.pf-m-primary:hover,
+  button[type="submit"].pf-v5-c-button.pf-m-primary:hover {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+    box-shadow: 0 18px 38px -14px rgba(56, 182, 255, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  }
+
+
 }
 
 .pf-v5-c-button.pf-m-primary:active {
@@ -630,11 +638,15 @@ button[type="submit"].pf-v5-c-button.pf-m-primary:hover {
   font-weight: 500;
 }
 
-.pf-v5-c-button.pf-m-secondary:hover,
-.pf-v5-c-button.pf-m-link:hover {
-  border-color: var(--playos-outline-strong);
-  background: rgba(14, 38, 76, 0.8);
-  color: #e2f4ff;
+@media (hover: hover) and (pointer: fine) {
+  .pf-v5-c-button.pf-m-secondary:hover,
+  .pf-v5-c-button.pf-m-link:hover {
+    border-color: var(--playos-outline-strong);
+    background: rgba(14, 38, 76, 0.8);
+    color: #e2f4ff;
+  }
+
+
 }
 
 a {
@@ -643,9 +655,13 @@ a {
   transition: color 0.15s ease;
 }
 
-a:hover {
-  color: #d9efff;
-  text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+  a:hover {
+    color: #d9efff;
+    text-decoration: underline;
+  }
+
+
 }
 
 a:focus-visible {
@@ -731,10 +747,14 @@ a:focus-visible {
   font-size: 13px;
 }
 
-.pf-v5-c-login__main-footer-links-item-link:hover {
-  border-color: var(--playos-outline-strong);
-  background: rgba(14, 38, 76, 0.8);
-  color: var(--playos-text);
+@media (hover: hover) and (pointer: fine) {
+  .pf-v5-c-login__main-footer-links-item-link:hover {
+    border-color: var(--playos-outline-strong);
+    background: rgba(14, 38, 76, 0.8);
+    color: var(--playos-text);
+  }
+
+
 }
 
 /* ── Theme footer ───────────────────────────────────────────────────── */

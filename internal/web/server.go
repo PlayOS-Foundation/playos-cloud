@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,6 +23,14 @@ import (
 	"sync"
 	"time"
 )
+
+// Ensure WOFF2 web fonts are served with the correct MIME type even when the
+// host has no mime.types entry (minimal containers); S143.
+func init() {
+	if mime.TypeByExtension(".woff2") == "" {
+		_ = mime.AddExtensionType(".woff2", "font/woff2")
+	}
+}
 
 const (
 	stateCookieName   = "playos_oidc"
@@ -468,7 +477,8 @@ var activateTmpl = template.Must(template.New("activate").Parse(`<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Link your device — PlayOSUniverse</title>
 <meta name="theme-color" content="#06142e">
-<link rel="stylesheet" href="/assets/style.css?v=3">
+<link rel="stylesheet" href="/assets/tokens.css?v=1">
+<link rel="stylesheet" href="/assets/style.css?v=4">
 <link rel="stylesheet" href="/assets/auth.css?v=3">
 </head>
 <body>
