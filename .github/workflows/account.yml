@@ -9,6 +9,7 @@ on:
       - "migrations/**"
       - "daemon/**"
       - "tests/**"
+      - "tools/webtest/**"
       - "identity/scripts/**"
       - "identity/postgres/init/**"
       - "docs/cloud-services-selfhost.md"
@@ -29,6 +30,7 @@ on:
       - "migrations/**"
       - "daemon/**"
       - "tests/**"
+      - "tools/webtest/**"
       - "identity/scripts/**"
       - "identity/postgres/init/**"
       - "docs/cloud-services-selfhost.md"
@@ -124,3 +126,59 @@ jobs:
       - name: Cleanup
         if: always()
         run: docker image rm -f playos-accountd-ci playos-web-ci playos-leaderboardd-ci playos-achievementd-ci playos-savesd-ci || true
+
+  web-pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout playos-foundation site
+        uses: actions/checkout@v4
+        with:
+          repository: PlayOS-Foundation/playos-foundation
+          path: playos-foundation
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: true
+
+      - name: Build the website BFF
+        run: go build -o /tmp/playos-web ./cmd/web
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tools/webtest/package-lock.json
+
+      - name: Install browser test tooling
+        working-directory: tools/webtest
+        run: npm ci
+
+      - name: Install Chromium
+        working-directory: tools/webtest
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser smoke and axe on /activate and /publisher (Sprint 144)
+        working-directory: tools/webtest
+        env:
+          BFF_URL: http://127.0.0.1:18080
+        run: |
+          PLAYOS_WEB_ISSUER=https://auth.example.test/realms/playos \
+          PLAYOS_WEB_REDIRECT_URL=http://127.0.0.1:18080/auth/callback \
+          PLAYOS_WEB_SITE_DIR="$GITHUB_WORKSPACE/playos-foundation/site" \
+          PLAYOS_WEB_ADDR=127.0.0.1:18080 \
+          PLAYOS_WEB_SESSION_KEY=webtest \
+          /tmp/playos-web > /tmp/playos-web.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://127.0.0.1:18080/activate && \
+               curl -fsS -o /dev/null http://127.0.0.1:18080/publisher; then
+              break
+            fi
+            sleep 0.5
+          done
+          curl -fsS -o /dev/null http://127.0.0.1:18080/activate
+          curl -fsS -o /dev/null http://127.0.0.1:18080/publisher
+          npx playwright test

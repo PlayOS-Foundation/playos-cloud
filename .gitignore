@@ -427,3 +427,8 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# Web browser-test tooling (Sprint 144)
+test-results/
+playwright-report/
+.lighthouseci/

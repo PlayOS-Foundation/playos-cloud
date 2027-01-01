@@ -1,0 +1,13 @@
+{
+  "name": "playos-cloud-web-tests",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Dev/CI browser checks for the PlayOSUniverse BFF pages (/activate, /publisher): Playwright smoke and axe (Sprint 144)",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1"
+  }
+}
