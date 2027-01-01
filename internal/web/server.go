@@ -57,6 +57,11 @@ type Config struct {
 	// AccountdURL is the internal account service base URL used by the
 	// publisher application proxy (e.g. http://accountd:8080).
 	AccountdURL string
+	// MarketplaceURL is the internal marketplace base URL used by the
+	// publisher console proxy (e.g. http://marketplaced:8080).
+	MarketplaceURL string
+	// MaxUploadBytes caps streamed publisher uploads (default 1 GiB).
+	MaxUploadBytes int64
 	// AllowedNextOrigins lists absolute origins (scheme://host) that /auth/login
 	// and /auth/register may return to via ?next=; relative paths always work.
 	AllowedNextOrigins []string
@@ -130,6 +135,11 @@ func New(cfg Config) (*Server, error) {
 	if cfg.HTTPClient == nil {
 		cfg.HTTPClient = &http.Client{Timeout: 10 * time.Second}
 	}
+	if cfg.MaxUploadBytes <= 0 {
+		cfg.MaxUploadBytes = 1 << 30
+	}
+	cfg.MarketplaceURL = strings.TrimRight(strings.TrimSpace(cfg.MarketplaceURL), "/")
+	cfg.AccountdURL = strings.TrimRight(strings.TrimSpace(cfg.AccountdURL), "/")
 	if len(cfg.SessionKey) == 0 {
 		key := make([]byte, 32)
 		if _, err := rand.Read(key); err != nil {
@@ -170,11 +180,26 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("/activate", s.handleActivate)
 	s.mux.HandleFunc("/publisher", s.handlePublisherPage)
 	s.mux.HandleFunc("/publisher/", s.handlePublisherPage)
+	s.mux.HandleFunc("/publisher/api/", s.handlePublisherAPIFallback)
 	s.mux.HandleFunc("GET /publisher/api/me", s.handlePublisherMe)
 	s.mux.HandleFunc("POST /publisher/api/apply", s.handlePublisherApply)
 	s.mux.HandleFunc("GET /publisher/api/admin/applications", s.handlePublisherAdminList)
 	s.mux.HandleFunc("POST /publisher/api/admin/applications/{id}/approve", s.handlePublisherAdminApprove)
 	s.mux.HandleFunc("POST /publisher/api/admin/applications/{id}/reject", s.handlePublisherAdminReject)
+
+	// Sprint 147: publisher console marketplace proxy (server-side session token).
+	s.mux.HandleFunc("GET /publisher/api/marketplace/packages", s.handlePublisherMarketplacePackagesList)
+	s.mux.HandleFunc("POST /publisher/api/marketplace/packages", s.handlePublisherMarketplaceUpload)
+	s.mux.HandleFunc("GET /publisher/api/marketplace/packages/{app}/{ver}", s.handlePublisherMarketplacePackageDetail)
+	s.mux.HandleFunc("POST /publisher/api/marketplace/packages/{app}/{ver}/publish", s.handlePublisherMarketplacePublish)
+	s.mux.HandleFunc("POST /publisher/api/marketplace/packages/{app}/{ver}/unpublish", s.handlePublisherMarketplaceUnpublish)
+	s.mux.HandleFunc("GET /publisher/api/marketplace/packages/{app}/{ver}/channels", s.handlePublisherMarketplaceChannels)
+	s.mux.HandleFunc("POST /publisher/api/marketplace/packages/{app}/{ver}/channels/{ch}/publish", s.handlePublisherMarketplaceChannelPublish)
+	s.mux.HandleFunc("POST /publisher/api/marketplace/packages/{app}/{ver}/channels/{ch}/unpublish", s.handlePublisherMarketplaceChannelUnpublish)
+	s.mux.HandleFunc("PUT /publisher/api/marketplace/packages/{app}/{ver}/metadata", s.handlePublisherMarketplaceMetadata)
+	s.mux.HandleFunc("GET /publisher/api/marketplace/apps/{app}", s.handlePublisherMarketplaceAppView)
+	s.mux.HandleFunc("PUT /publisher/api/marketplace/apps/{app}/meta", s.handlePublisherMarketplaceAppMeta)
+	s.mux.HandleFunc("GET /publisher/api/marketplace/admin/audit", s.handlePublisherMarketplaceAudit)
 	s.mux.HandleFunc("/", s.handleStatic)
 	return s, nil
 }

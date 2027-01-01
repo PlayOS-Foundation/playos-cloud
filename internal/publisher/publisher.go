@@ -59,10 +59,19 @@ type RoleGranter interface {
 }
 
 // Store persists publisher applications.
+// ListFilter filters admin publisher-application listings (Sprint 147: offset/query).
+type ListFilter struct {
+	Tenant string
+	Status string
+	Query  string
+	Limit  int
+	Offset int
+}
+
 type Store interface {
 	Latest(ctx context.Context, tenant, sub string) (*Application, error)
 	Create(ctx context.Context, app Application, actorName string, now time.Time) (*Application, error)
-	List(ctx context.Context, tenant, status string, limit int) ([]Application, error)
+	List(ctx context.Context, filter ListFilter) ([]Application, error)
 	Get(ctx context.Context, tenant string, id int64) (*Application, error)
 	Approve(ctx context.Context, tenant string, id int64, reviewerSub, reviewerName string, now time.Time, grant func(context.Context, string) error) (*Application, error)
 	Reject(ctx context.Context, tenant string, id int64, reason, reviewerSub, reviewerName string, now time.Time) (*Application, error)
@@ -196,18 +205,30 @@ func (s *PostgresStore) Create(ctx context.Context, app Application, actorName s
 	return out, nil
 }
 
-func (s *PostgresStore) List(ctx context.Context, tenant, status string, limit int) ([]Application, error) {
+func (s *PostgresStore) List(ctx context.Context, filter ListFilter) ([]Application, error) {
+	limit := filter.Limit
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
 	query := `SELECT ` + appColumns + ` FROM publisher_applications WHERE tenant=$1`
-	args := []any{tenant}
-	if status != "" {
-		args = append(args, status)
+	args := []any{filter.Tenant}
+	if filter.Status != "" {
+		args = append(args, filter.Status)
 		query += fmt.Sprintf(" AND status=$%d", len(args))
 	}
+	if q := strings.TrimSpace(filter.Query); q != "" {
+		args = append(args, "%"+strings.ToLower(q)+"%")
+		n := len(args)
+		query += fmt.Sprintf(" AND (LOWER(publisher_name) LIKE $%d OR LOWER(username) LIKE $%d OR LOWER(email) LIKE $%d OR LOWER(website) LIKE $%d)", n, n, n, n)
+	}
 	args = append(args, limit)
-	query += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args))
+	limitArg := len(args)
+	args = append(args, offset)
+	query += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", limitArg, len(args))
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -388,19 +409,36 @@ func (m *MemoryStore) Create(_ context.Context, app Application, actorName strin
 	return &out, nil
 }
 
-func (m *MemoryStore) List(_ context.Context, tenant, status string, limit int) ([]Application, error) {
+func (m *MemoryStore) List(_ context.Context, filter ListFilter) ([]Application, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	limit := filter.Limit
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
-	out := make([]Application, 0)
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	needle := strings.ToLower(strings.TrimSpace(filter.Query))
+	out := make([]Application, 0, limit)
+	skipped := 0
 	for i := len(m.apps) - 1; i >= 0 && len(out) < limit; i-- {
 		a := m.apps[i]
-		if a.Tenant != tenant {
+		if a.Tenant != filter.Tenant {
 			continue
 		}
-		if status != "" && a.Status != status {
+		if filter.Status != "" && a.Status != filter.Status {
+			continue
+		}
+		if needle != "" {
+			hay := strings.ToLower(a.PublisherName + "\n" + a.Username + "\n" + a.Email + "\n" + a.Website)
+			if !strings.Contains(hay, needle) {
+				continue
+			}
+		}
+		if skipped < offset {
+			skipped++
 			continue
 		}
 		out = append(out, a)

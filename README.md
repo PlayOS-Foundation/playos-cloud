@@ -26,6 +26,18 @@ The PlayOSUniverse P1 account service (`cmd/accountd`) and on-device daemon
 on top of the S27 identity stack. See `api/openapi.yaml` and
 `docs/account-selfhost.md`.
 
+## Publisher console BFF proxy (Sprint 147)
+
+`internal/web/marketplace.go` proxies the `/publisher/api/marketplace/*` namespace to
+`marketplaced` using the in-memory session token (`Authorization: Bearer`); the browser
+never receives a token. Configure with `PLAYOS_WEB_MARKETPLACE_URL` (compose default
+`http://marketplaced:8080`; empty → `503 unsupported`) and `PLAYOS_WEB_MAX_UPLOAD_BYTES`
+(default `1073741824`). Uploads stream through `http.MaxBytesReader` + a 15-minute client
+timeout; all mutating routes use the existing `sameOriginWrite` CSRF guard and role checks
+(`publisher`/`admin` for packages/metadata, `admin` for audit). Tests:
+`internal/web/marketplace_test.go`; the local Compose rehearsal lives in
+`identity/scripts/test-public-local.sh`; `/publisher/api/` fallbacks return JSON 405/404.
+
 ## BFF page browser checks (Sprint 144)
 
 `tools/webtest/` is a dev/CI-only Playwright package that smoke-tests and axe-audits the

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/PlayOS-Foundation/playos-cloud/internal/auth"
 	"github.com/PlayOS-Foundation/playos-cloud/internal/publisher"
@@ -161,7 +162,27 @@ func (s *Server) handlePublisherApplicationList(w http.ResponseWriter, r *http.R
 		}
 		limit = n
 	}
-	apps, err := s.publisher.List(r.Context(), claims.Tenant, status, limit)
+	offset := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 || n > 1000000 {
+			writeError(w, http.StatusBadRequest, "invalid_request", "offset must be a non-negative integer")
+			return
+		}
+		offset = n
+	}
+	query := strings.TrimSpace(r.URL.Query().Get("query"))
+	if len(query) > 100 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "query must be at most 100 characters")
+		return
+	}
+	apps, err := s.publisher.List(r.Context(), publisher.ListFilter{
+		Tenant: claims.Tenant,
+		Status: status,
+		Query:  query,
+		Limit:  limit,
+		Offset: offset,
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "io", "application storage unavailable")
 		return
@@ -176,7 +197,7 @@ func (s *Server) handlePublisherApplicationList(w http.ResponseWriter, r *http.R
 			"created_at": a.CreatedAt, "updated_at": a.UpdatedAt,
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "applications": out})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "applications": out, "limit": limit, "offset": offset})
 }
 
 func (s *Server) publisherID(w http.ResponseWriter, r *http.Request) (int64, bool) {

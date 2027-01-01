@@ -76,6 +76,8 @@ git-ignored and must never be committed.
 | `PLAYOS_TENANTS` | no | Account service tenant→issuer(→JWKS URL) map |
 | `PLAYOS_ALLOWED_CLIENTS` | no | Access-token `azp` allowlist (default `playos-device,playos-web,playos-cli`) |
 | `PLAYOS_WEB_ACCOUNTD_URL` | no | Internal accountd base URL used by the BFF publisher proxy (default `http://accountd:8080`) |
+| `PLAYOS_WEB_MARKETPLACE_URL` | no | Internal marketplace base URL used by the BFF publisher console proxy (`/publisher/api/marketplace/*`; compose default `http://marketplaced:8080`) |
+| `PLAYOS_WEB_MAX_UPLOAD_BYTES` | no | Streamed upload cap through the BFF publisher console proxy (default `1073741824` = 1 GiB, plus 2 MiB multipart headroom) |
 | `PLAYOS_TICKET_ISSUER` | no | Ticket `iss`; must equal the device's `universe-url` |
 | `PLAYOS_TICKET_KEYS` / `PLAYOS_TICKET_ACTIVE_KID` | **yes** (keys) / no | Ed25519 ticket signing key set and active kid |
 | `ACCOUNTD_CLIENT_SECRET` | **yes** | Secret for the `playos-accountd` Keycloak service-account client (injected by `apply-secrets.sh`; empty disables on-device registration and publisher role grants) |

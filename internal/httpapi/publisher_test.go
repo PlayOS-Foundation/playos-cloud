@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -205,5 +206,74 @@ func TestAuthRoleParsing(t *testing.T) {
 	c["exp"] = time.Now().Unix() - 3600
 	if _, err := f.server.validator.Validate(context.Background(), f.token(t, c)); err == nil {
 		t.Fatal("expired token accepted")
+	}
+}
+
+func TestPublisherAdminListPaginationAndQuery(t *testing.T) {
+	f := newFixture(t)
+	store := publisher.NewMemoryStore()
+	f.server.SetPublisher(store, &fakeGranter{})
+	admin := playerClaims(t, f, "sub-admin", "admin1", "admin")
+
+	// Create three pending applications from distinct users.
+	for i, spec := range []struct{ sub, body string }{
+		{"sub-alice", `{"publisher_name":"Alice Studio","website":"https://alice.example","reason":"I build handheld games"}`},
+		{"sub-bob", `{"publisher_name":"Bob Workshop","website":"https://bob.example","reason":"I publish tools as well"}`},
+		{"sub-carol", `{"publisher_name":"Carol Games","reason":"I make puzzle games too"}`},
+	} {
+		tok := playerClaims(t, f, spec.sub, "user"+string(rune('a'+i)))
+		rec := do(f.server, "POST", "/api/v1/publisher/applications", tok, spec.body)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create %d status=%d body=%s", i, rec.Code, rec.Body.String())
+		}
+	}
+
+	queryList := func(q string) []any {
+		t.Helper()
+		rec := do(f.server, "GET", "/api/v1/publisher/applications"+q, admin, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("list %s status=%d body=%s", q, rec.Code, rec.Body.String())
+		}
+		var doc map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+			t.Fatal(err)
+		}
+		apps, _ := doc["applications"].([]any)
+		if apps == nil {
+			t.Fatalf("list %s missing applications array: %s", q, rec.Body.String())
+		}
+		return apps
+	}
+
+	if apps := queryList("?status=pending&query=bob"); len(apps) != 1 || apps[0].(map[string]any)["publisher_name"] != "Bob Workshop" {
+		t.Fatalf("query name filter: %v", apps)
+	}
+	if apps := queryList("?status=pending&query=alice.example"); len(apps) != 1 || apps[0].(map[string]any)["publisher_name"] != "Alice Studio" {
+		t.Fatalf("query website filter: %v", apps)
+	}
+	rec := do(f.server, "GET", "/api/v1/publisher/applications?status=pending&limit=1&offset=0", admin, "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"offset":0`) || !strings.Contains(rec.Body.String(), `"limit":1`) {
+		t.Fatalf("page response shape status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	page1 := queryList("?status=pending&limit=1&offset=0")
+	page2 := queryList("?status=pending&limit=1&offset=1")
+	page3 := queryList("?status=pending&limit=1&offset=2")
+	if len(page1) != 1 || len(page2) != 1 || len(page3) != 1 {
+		t.Fatalf("pagination sizes: %v / %v / %v", page1, page2, page3)
+	}
+	names := map[string]bool{}
+	for _, page := range [][]any{page1, page2, page3} {
+		names[page[0].(map[string]any)["publisher_name"].(string)] = true
+	}
+	if len(names) != 3 {
+		t.Fatalf("offset pages repeated entries: %v", names)
+	}
+	if apps := queryList("?status=pending&limit=10&offset=10"); len(apps) != 0 {
+		t.Fatalf("offset past end: %v", apps)
+	}
+	for _, q := range []string{"?offset=-1", "?offset=abc", "?query=" + strings.Repeat("x", 101)} {
+		if rec := do(f.server, "GET", "/api/v1/publisher/applications"+q, admin, ""); rec.Code != http.StatusBadRequest {
+			t.Fatalf("bad list param %s status=%d", q, rec.Code)
+		}
 	}
 }

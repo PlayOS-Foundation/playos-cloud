@@ -524,6 +524,33 @@ status, approved = request_json(
     {}, op=admin_opener, headers={"Origin": origin})
 assert status == 200 and approved.get("application", {}).get("status") == "approved", (status, approved)
 print("ok   admin approved the application (publisher realm role granted)")
+
+# Sprint 147: marketplace proxy role/CSRF guards on the BFF before S147 console E2E.
+status, no_role = request_json("GET", origin + "/publisher/api/marketplace/packages")
+assert status == 403 and err_code(no_role) == "forbidden_publisher", (status, no_role)
+print("ok   player session without the publisher role cannot use the marketplace proxy (403)")
+
+status, admin_pkgs = request_json("GET", origin + "/publisher/api/marketplace/packages", op=admin_opener)
+assert status == 200 and isinstance(admin_pkgs.get("packages"), list), (status, admin_pkgs)
+print("ok   admin BFF session lists marketplace packages through the proxy")
+
+status, admin_audit = request_json("GET", origin + "/publisher/api/marketplace/admin/audit?limit=5", op=admin_opener)
+assert status == 200 and isinstance(admin_audit.get("events"), list), (status, admin_audit)
+print("ok   admin BFF session reads the marketplace audit log through the proxy")
+
+status, csrf_mkt = request_json(
+    "POST", origin + "/publisher/api/marketplace/packages/com.example.rehearsal/1.0.0/publish",
+    {}, op=admin_opener, headers={"Origin": "https://evil.invalid"})
+assert status == 403, (status, csrf_mkt)
+print("ok   cross-origin marketplace proxy write rejected (403)")
+
+plain_unauth = urllib.request.build_opener()
+try:
+    plain_unauth.open(urllib.request.Request(origin + "/publisher/api/marketplace/packages"), timeout=15)
+    raise AssertionError("expected 401 from the marketplace proxy")
+except urllib.error.HTTPError as e:
+    assert e.code == 401 and "auth_required" in e.read().decode(errors="replace"), e.code
+print("ok   unauthenticated marketplace proxy -> 401 auth_required")
 PY
 
 echo "== publisher CLI auth, release channels and metadata E2E (Sprint 126) =="
@@ -812,6 +839,156 @@ case "$pub_events" in
     submitted,approved*) echo "ok   publisher_application_events: $pub_events" ;;
     *) echo "FAIL publisher_application_events=$pub_events (expected submitted,approved)" >&2; exit 1 ;;
 esac
+
+echo "== publisher console marketplace proxy (Sprint 147) =="
+SSL_CERT_FILE="$TMP/caddy-root.crt" \
+    python3 - "$TMP" "$ORIGIN" <<'PYMKT'
+import html
+import http.cookiejar
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+tmp, origin = sys.argv[1:3]
+
+def bff_login(username, password, next_path="/publisher"):
+    jar = http.cookiejar.CookieJar()
+    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), urllib.request.HTTPSHandler())
+    login_url = origin + "/auth/login?next=" + urllib.parse.quote(next_path)
+    with op.open(urllib.request.Request(login_url), timeout=25) as r:
+        page = r.read().decode(errors="replace")
+        url = r.geturl()
+    for _ in range(8):
+        if "kc-form-login" not in page:
+            break
+        action = re.search(r'<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"', page)
+        if not action:
+            action = re.search(r'<form[^>]*action="([^"]+)"', page)
+        assert action, "login form action not found"
+        fields = {}
+        for tag in re.findall(r"<input[^>]*>", page):
+            name = re.search(r'name="([^"]+)"', tag)
+            if not name:
+                continue
+            val = re.search(r'value="([^"]*)"', tag)
+            fields[html.unescape(name.group(1))] = html.unescape(val.group(1)) if val else ""
+        fields.update({"username": username, "password": password,
+                       "credentialId": fields.get("credentialId", "")})
+        body = urllib.parse.urlencode(fields).encode()
+        req = urllib.request.Request(urllib.parse.urljoin(url, html.unescape(action.group(1))),
+                                     data=body,
+                                     headers={"Content-Type": "application/x-www-form-urlencoded"})
+        with op.open(req, timeout=25) as r:
+            page = r.read().decode(errors="replace")
+            url = r.geturl()
+    return op
+
+def req(op, method, path, payload=None, headers=None, raw=None, content_type=None):
+    hdrs = dict(headers or {})
+    data = raw
+    if payload is not None:
+        data = json.dumps(payload).encode()
+        hdrs["Content-Type"] = "application/json"
+    if content_type:
+        hdrs["Content-Type"] = content_type
+    request = urllib.request.Request(origin + path, data=data, method=method, headers=hdrs)
+    try:
+        with op.open(request, timeout=60) as r:
+            text = r.read().decode(errors="replace")
+            try:
+                return r.status, json.loads(text or "{}")
+            except ValueError:
+                return r.status, {"raw": text}
+    except urllib.error.HTTPError as e:
+        text = e.read().decode(errors="replace")
+        try:
+            return e.code, json.loads(text or "{}")
+        except ValueError:
+            return e.code, {"raw": text}
+
+def err_code(doc):
+    err = doc.get("error")
+    if isinstance(err, dict):
+        return err.get("code", "")
+    return err or ""
+
+player = bff_login("s27-player", "S27-Player-Pass-1!")
+admin = bff_login("s27-admin", "S27-Admin-Pass-1!")
+
+status, me = req(player, "GET", "/publisher/api/me")
+assert status == 200 and me.get("role") == "publisher", (status, me)
+print("ok   freshly approved publisher BFF session carries the publisher role")
+
+status, listing = req(player, "GET", "/publisher/api/marketplace/packages?status=published")
+assert status == 200 and isinstance(listing.get("packages"), list), (status, listing)
+match = [p for p in listing["packages"]
+         if p.get("app_id") == "com.example.rehearsal" and p.get("version") == "1.0.0"]
+assert match and "prod" in (match[0].get("channels") or []), listing
+print("ok   proxy lists the published rehearsal package with channel badges")
+
+status, channels = req(player, "GET",
+    "/publisher/api/marketplace/packages/com.example.rehearsal/1.0.0/channels")
+assert status == 200 and "prod" in (channels.get("channels") or []), (status, channels)
+print("ok   proxy reads package channels")
+
+status, devpub = req(player, "POST",
+    "/publisher/api/marketplace/packages/com.example.rehearsal/1.0.0/channels/dev/publish",
+    {}, headers={"Origin": origin})
+assert status == 200, (status, devpub)
+status, devunpub = req(player, "POST",
+    "/publisher/api/marketplace/packages/com.example.rehearsal/1.0.0/channels/dev/unpublish",
+    {}, headers={"Origin": origin})
+assert status == 200, (status, devunpub)
+print("ok   proxy toggles a release channel (dev publish/unpublish)")
+
+app_meta = {
+    "long_description": "Rehearsal app metadata through the publisher console proxy.",
+    "homepage": "https://example.com/rehearsal",
+    "license": "MIT",
+}
+status, updated = req(player, "PUT", "/publisher/api/marketplace/apps/com.example.rehearsal/meta",
+                      app_meta, headers={"Origin": origin})
+assert status == 200 and updated.get("metadata", {}).get("license") == "MIT", (status, updated)
+status, app_view = req(player, "GET", "/publisher/api/marketplace/apps/com.example.rehearsal")
+assert status == 200 and app_view.get("metadata", {}).get("license") == "MIT", (status, app_view)
+print("ok   proxy updates and reads S145 app-level metadata")
+
+gpk = os.path.join(tmp, "rehearsal-game-1.0.0.gpk")
+with open(gpk, "rb") as f:
+    gpk_bytes = f.read()
+boundary = "----playosrehearsalboundary"
+body = (
+    ("--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"rehearsal-game-1.0.0.gpk\"\r\n"
+     "Content-Type: application/octet-stream\r\n\r\n" % boundary).encode()
+    + gpk_bytes
+    + ("\r\n--%s--\r\n" % boundary).encode()
+)
+status, uploaded = req(player, "POST", "/publisher/api/marketplace/packages",
+                       raw=body, headers={"Origin": origin},
+                       content_type="multipart/form-data; boundary=" + boundary)
+assert status in (200, 201) and uploaded.get("ok") is True, (status, uploaded)
+assert uploaded.get("app_id") == "com.example.rehearsal", uploaded
+assert uploaded.get("duplicate") is True or uploaded.get("status") == "draft", uploaded
+print("ok   proxy streams a multipart .gpk upload (%s)" % ("duplicate" if uploaded.get("duplicate") else "stored"))
+
+status, audit = req(admin, "GET",
+    "/publisher/api/marketplace/admin/audit?kind=app_metadata_update&limit=5")
+assert status == 200 and any(e.get("kind") == "app_metadata_update" for e in audit.get("events") or []), (status, audit)
+print("ok   proxy audit filter (kind=app_metadata_update) returns the app metadata event")
+
+status, forb_audit = req(player, "GET", "/publisher/api/marketplace/admin/audit")
+assert status == 403 and err_code(forb_audit) == "forbidden_publisher", (status, forb_audit)
+print("ok   publisher cannot read the admin audit log through the proxy (403)")
+
+status, bad_meta = req(player, "PUT", "/publisher/api/marketplace/apps/com.example.rehearsal/meta",
+                       {"screenshots": ["http://insecure.example/x.png"]}, headers={"Origin": origin})
+assert status == 400 and err_code(bad_meta) == "invalid_metadata", (status, bad_meta)
+print("ok   proxy passes through marketplace validation errors (invalid_metadata)")
+PYMKT
 
 echo "== cloud definitions reconcile (Sprint 136) =="
 "$SCRIPT_DIR/sync-cloud-defs.sh" --dry-run >"$TMP/sync-dry.log" 2>&1 || {

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -32,12 +33,37 @@ func (s *Server) writeJSONError(w http.ResponseWriter, status int, code, message
 }
 
 func (s *Server) handlePublisherPage(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/publisher" && r.URL.Path != "/publisher/" {
+		s.writeJSONError(w, http.StatusNotFound, "not_found", "not found")
+		return
+	}
 	path := filepath.Join(s.siteDir(), "publish.html")
 	if st, err := os.Stat(path); err != nil || st.IsDir() {
 		http.NotFound(w, r)
 		return
 	}
 	http.ServeFile(w, r, path)
+}
+
+// publisherAPIRoutes matches every known /publisher/api path shape so unmatched
+// requests (wrong method or unknown path) answer JSON 405/404 instead of the
+// HTML page handler matching the /publisher/ subtree.
+var publisherAPIRoutes = []*regexp.Regexp{
+	regexp.MustCompile(`^/publisher/api/(me|apply|admin/applications)$`),
+	regexp.MustCompile(`^/publisher/api/admin/applications/[0-9]+/(approve|reject)$`),
+	regexp.MustCompile(`^/publisher/api/marketplace/(packages|admin/audit)$`),
+	regexp.MustCompile(`^/publisher/api/marketplace/apps/[^/]+(/meta)?$`),
+	regexp.MustCompile(`^/publisher/api/marketplace/packages/[^/]+/[^/]+(/metadata|/publish|/unpublish|/channels|/channels/[^/]+/(publish|unpublish))?$`),
+}
+
+func (s *Server) handlePublisherAPIFallback(w http.ResponseWriter, r *http.Request) {
+	for _, re := range publisherAPIRoutes {
+		if re.MatchString(r.URL.Path) {
+			s.writeJSONError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+			return
+		}
+	}
+	s.writeJSONError(w, http.StatusNotFound, "not_found", "not found")
 }
 
 // sameOriginWrite guards publisher POST endpoints against cross-site requests.
@@ -222,11 +248,10 @@ func (s *Server) handlePublisherAdminList(w http.ResponseWriter, r *http.Request
 		return
 	}
 	q := url.Values{}
-	if status := r.URL.Query().Get("status"); status != "" {
-		q.Set("status", status)
-	}
-	if limit := r.URL.Query().Get("limit"); limit != "" {
-		q.Set("limit", limit)
+	for _, key := range []string{"status", "limit", "offset", "query"} {
+		if v := strings.TrimSpace(r.URL.Query().Get(key)); v != "" {
+			q.Set(key, v)
+		}
 	}
 	path := "/api/v1/publisher/applications"
 	if enc := q.Encode(); enc != "" {

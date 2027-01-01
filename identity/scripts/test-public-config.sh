@@ -103,6 +103,8 @@ for expected in \
     'PLAYOS_MARKETPLACE_STORE_ID=official' \
     'PLAYOS_MARKETPLACE_STORE_KEY_PATH=./marketplace/store-key.sec' \
     'PLAYOS_MARKETPLACE_ARCHITECTURES=x86_64' \
+    'PLAYOS_WEB_MARKETPLACE_URL=http://marketplaced:8080' \
+    'PLAYOS_WEB_MAX_UPLOAD_BYTES=1073741824' \
     'KC_AUTOMATION_CLIENT_ID=playos-automation' \
     'SMTP_HOST=' \
     'PLAYOS_BACKUP_OFFSITE_REPOSITORY='; do

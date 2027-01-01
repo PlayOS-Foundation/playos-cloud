@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +24,18 @@ func splitCSV(raw string) []string {
 		}
 	}
 	return out
+}
+
+func envInt64Or(key string, def int64) int64 {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return def
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || n <= 0 {
+		log.Fatalf("web: invalid %s %q", key, raw)
+	}
+	return n
 }
 
 func envOr(key, def string) string {
@@ -84,6 +97,8 @@ func main() {
 		AllowedNextOrigins: splitCSV(os.Getenv("PLAYOS_WEB_ALLOWED_NEXT_ORIGINS")),
 		CORSOrigins:        splitCSV(os.Getenv("PLAYOS_WEB_CORS_ORIGINS")),
 		AccountdURL:        strings.TrimRight(os.Getenv("PLAYOS_WEB_ACCOUNTD_URL"), "/"),
+		MarketplaceURL:     envOr("PLAYOS_WEB_MARKETPLACE_URL", ""),
+		MaxUploadBytes:     envInt64Or("PLAYOS_WEB_MAX_UPLOAD_BYTES", 1<<30),
 	})
 	if err != nil {
 		log.Fatalf("web: %v", err)
