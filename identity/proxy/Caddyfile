@@ -94,6 +94,13 @@
 	handle /app/* {
 		reverse_proxy marketplaced:8080
 	}
+	# S146: crawl hints served by marketplaced.
+	handle /robots.txt {
+		reverse_proxy marketplaced:8080
+	}
+	handle /sitemap.xml {
+		reverse_proxy marketplaced:8080
+	}
 	handle / {
 		reverse_proxy marketplaced:8080
 	}

@@ -69,6 +69,11 @@ if grep -qF '{$MARKETPLACE_DOMAIN:store.playos.dev}' "$caddy" \
 else
     bad "Caddyfile missing the store.playos.dev site block/headers import/marketplaced route"
 fi
+if grep -q 'handle /robots.txt {' "$caddy" && grep -q 'handle /sitemap.xml {' "$caddy"; then
+    ok "Caddyfile routes /robots.txt and /sitemap.xml to the store"
+else
+    bad "Caddyfile must route /robots.txt and /sitemap.xml to marketplaced"
+fi
 for needle in     'Strict-Transport-Security'     'X-Content-Type-Options'     'X-Frame-Options'     'Referrer-Policy'     'Permissions-Policy'     '-Server'; do
     if grep -qF -- "$needle" "$caddy"; then
         ok "Caddyfile security headers include $needle"
