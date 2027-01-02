@@ -27,6 +27,10 @@ func (s *Server) publisherAuth(w http.ResponseWriter, r *http.Request) (auth.Cla
 		writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid access token")
 		return auth.Claims{}, false
 	}
+	if earlybirdBlocked(claims) {
+		rejectEarlybird(w)
+		return auth.Claims{}, false
+	}
 	if !claims.HasRole("publisher") && !claims.HasRole("admin") {
 		// Player tokens can still read their own application; endpoints that
 		// require publisher/admin call requireAdmin/requirePublisher.

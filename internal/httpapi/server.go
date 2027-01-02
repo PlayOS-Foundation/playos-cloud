@@ -177,6 +177,10 @@ func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "denied", "missing or invalid access token")
 		return
 	}
+	if earlybirdBlocked(claims) {
+		rejectEarlybird(w)
+		return
+	}
 	name := claims.PreferredUsername
 	if name == "" {
 		name = claims.Email
@@ -198,6 +202,10 @@ func (s *Server) handleTickets(w http.ResponseWriter, r *http.Request) {
 	claims, ok := s.authenticate(r)
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "denied", "missing or invalid access token")
+		return
+	}
+	if earlybirdBlocked(claims) {
+		rejectEarlybird(w)
 		return
 	}
 	var req struct {

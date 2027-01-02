@@ -179,6 +179,7 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("/auth/callback", s.handleCallback)
 	s.mux.HandleFunc("/auth/logout", s.handleLogout)
 	s.mux.HandleFunc("/auth/session", s.handleSession)
+	s.mux.HandleFunc("/welcome", s.handleWelcome)
 	s.mux.HandleFunc("/activate", s.handleActivate)
 	s.mux.HandleFunc("/publisher", s.handlePublisherPage)
 	s.mux.HandleFunc("/publisher/", s.handlePublisherPage)
@@ -215,6 +216,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+	}
+	if s.gateEarlybird(w, r) {
+		return
 	}
 	s.mux.ServeHTTP(w, r)
 }
@@ -436,6 +440,9 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	s.setSessionCookie(w, sid)
 	target := s.allowedNext(payload.Next)
+	if s.isEarlybird(sess) {
+		target = "/welcome"
+	}
 	http.Redirect(w, r, target, http.StatusFound)
 }
 
@@ -486,6 +493,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		"email":         sess.Email,
 		"username":      sess.Username,
 		"roles":         roles,
+		"early_bird":    s.isEarlybird(sess),
 	})
 }
 

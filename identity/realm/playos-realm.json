@@ -78,6 +78,13 @@
         "attributes": {}
       },
       {
+        "name": "earlybird",
+        "description": "Early Bird: registered before PlayOSUniverse opens; welcome page only, no account features yet",
+        "composite": false,
+        "clientRole": false,
+        "attributes": {}
+      },
+      {
         "name": "default-roles-${REALM_NAME}",
         "description": "${role_default-roles}",
         "composite": true,
@@ -85,7 +92,8 @@
           "realm": [
             "offline_access",
             "uma_authorization",
-            "player"
+            "player",
+            "earlybird"
           ],
           "client": {
             "account": [
@@ -874,7 +882,7 @@
         "oidc.ciba.grant.enabled": "false",
         "backchannel.logout.session.required": "true",
         "oauth2.device.authorization.grant.enabled": "true",
-          "backchannel.logout.revoke.offline.tokens": "false"
+        "backchannel.logout.revoke.offline.tokens": "false"
       },
       "authenticationFlowBindingOverrides": {},
       "fullScopeAllowed": true,

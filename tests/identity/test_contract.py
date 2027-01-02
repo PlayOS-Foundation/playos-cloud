@@ -786,7 +786,7 @@ class RoleTests(unittest.TestCase):
             self,
             tokens["access_token"],
             DEFAULT_USER,
-            expected_roles=["player"],
+            expected_roles=["player", "earlybird"],
             forbidden_roles=["admin", "publisher"],
         )
 
