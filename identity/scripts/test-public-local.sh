@@ -1060,6 +1060,37 @@ status, feat_audit = req(admin, "GET",
     "/publisher/api/marketplace/admin/audit?kind=featured_update&limit=5")
 assert status == 200 and any(e.get("kind") == "featured_update" for e in feat_audit.get("events") or []), (status, feat_audit)
 print("ok   featured list changes are audited as featured_update")
+
+# Sprint 158: display publisher + app-level categories through the proxy and public views.
+status, s158 = req(player, "PUT", "/publisher/api/marketplace/apps/com.example.rehearsal/meta",
+                   {"publisher": "Rehearsal Studio", "categories": ["sdk-sample", "game"]},
+                   headers={"Origin": origin})
+assert status == 200, (status, s158)
+meta158 = s158.get("metadata", {})
+assert meta158.get("publisher") == "Rehearsal Studio", (status, s158)
+assert meta158.get("categories") == ["arcade", "game", "sdk-sample"], meta158  # package category arcade unioned with app-level
+status, app_view = req(player, "GET", "/publisher/api/marketplace/apps/com.example.rehearsal")
+assert status == 200 and app_view.get("metadata", {}).get("publisher") == "Rehearsal Studio", (status, app_view)
+status, meta_body, _ = public_get("/api/v1/marketplace/meta.json")
+meta_doc = json.loads(meta_body)
+entry = (meta_doc.get("apps") or {}).get("com.example.rehearsal", {})
+assert entry.get("publisher") == "Rehearsal Studio", entry
+assert "game" in entry.get("categories", []) and "sdk-sample" in entry.get("categories", []), entry
+status, app_body, _ = public_get("/api/v1/marketplace/apps/com.example.rehearsal")
+app_doc = json.loads(app_body)
+assert app_doc.get("metadata", {}).get("publisher") == "Rehearsal Studio", app_doc
+assert "sdk-sample" in app_doc.get("metadata", {}).get("categories", []), app_doc
+print("ok   S158 display publisher and app-level categories round-trip through the proxy and public views")
+status, bad_pub = req(player, "PUT", "/publisher/api/marketplace/apps/com.example.rehearsal/meta",
+                      {"publisher": "x" * 81}, headers={"Origin": origin})
+assert status == 400 and err_code(bad_pub) == "invalid_metadata", (status, bad_pub)
+status, bad_cat = req(player, "PUT", "/publisher/api/marketplace/apps/com.example.rehearsal/meta",
+                      {"categories": ["Bad Cat"]}, headers={"Origin": origin})
+assert status == 400 and err_code(bad_cat) == "invalid_metadata", (status, bad_cat)
+print("ok   S158 publisher/category validation errors pass through the proxy")
+status, s158_audit = req(admin, "GET", "/publisher/api/marketplace/admin/audit?kind=app_metadata_update&limit=10")
+assert status == 200 and any(e.get("kind") == "app_metadata_update" for e in s158_audit.get("events") or []), (status, s158_audit)
+print("ok   S158 app metadata change is audited as app_metadata_update")
 PYMKT
 
 echo "== cloud definitions reconcile (Sprint 136) =="

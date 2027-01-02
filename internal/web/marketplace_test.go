@@ -278,7 +278,7 @@ func TestPublisherMarketplaceProxyAndCSRF(t *testing.T) {
 	}
 
 	// App-level metadata PUT (S145 endpoint) forwards the body.
-	appMeta := []byte(`{"long_description":"long","license":"MIT"}`)
+	appMeta := []byte(`{"publisher":"PlayOS Team","categories":["game","sdk-sample"],"long_description":"long","license":"MIT"}`)
 	resp, data = marketRequest(t, ts, cookie, http.MethodPut, "/publisher/api/marketplace/apps/com.example.a/meta", "http://example.test", "application/json", appMeta)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("app meta put status=%d body=%s", resp.StatusCode, data)
