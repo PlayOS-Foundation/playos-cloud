@@ -382,7 +382,7 @@ PLAYOS_WEB_CORS_ORIGINS=https://store.playos.dev,https://playos.dev
 return to an allowlisted absolute origin (`?next=https://store.playos.dev/...`,
 `?next=https://playos.dev/`); relative paths always work. `PLAYOS_SITE_ORIGIN` (default
 `https://playos.dev`) adds `https://playos.dev/*` to the `playos-web` post-logout redirect
-URIs in the realm template. Update the live realm in place without deleting users by
+URIs in the realm template (Keycloak encodes the multi-value attribute with `##`). Update the live realm in place without deleting users by
 running the user-preserving `./scripts/update-public-origin.sh` (`DRY_RUN=1` first, then
 `CONFIRM_PUBLIC_UPDATE=1` after a backup) — never `apply-realm.sh`/`FORCE_REALM_IMPORT=1`
 on a live realm. `PLAYOS_WEB_CORS_ORIGINS` enables exact-origin credentialed CORS
