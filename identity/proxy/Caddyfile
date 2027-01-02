@@ -68,6 +68,14 @@
 
 # Hosted marketplace (Sprint 118). Import the shared security headers; keep the
 # public fallback 404 and do not expose any admin routes on this host.
+# Defensive domains (playosfoundation.com / .org) — permanent redirects to the
+# canonical site. Their apex + www A records point at this VPS; Caddy issues
+# and renews the certificates automatically once DNS resolves here.
+playosfoundation.com, www.playosfoundation.com, playosfoundation.org, www.playosfoundation.org {
+	import playos_security_headers
+	redir https://playos.dev{uri} permanent
+}
+
 {$MARKETPLACE_DOMAIN:store.playos.dev} {
 	encode zstd gzip
 	import playos_security_headers
