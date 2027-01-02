@@ -112,6 +112,15 @@ func fakeMarketplace(t *testing.T, record func(marketCallRecord)) *httptest.Serv
 			_, _ = w.Write([]byte(`{"ok":true,"app_id":"com.example.a","metadata":{"publisher":"Pub"},"versions":[]}`))
 		case path == "/api/v1/marketplace/admin/audit":
 			_, _ = w.Write([]byte(`{"ok":true,"events":[{"id":1,"kind":"app_metadata_update"}]}`))
+		case path == "/api/v1/marketplace/admin/featured" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"ok":true,"items":[{"app_id":"com.example.a","position":0,"blurb":"pick"}]}`))
+		case path == "/api/v1/marketplace/admin/featured" && r.Method == http.MethodPut:
+			if strings.Contains(rec.Body, "BAD") {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"ok":false,"error":{"code":"invalid_request","message":"app is not published: BAD"}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"ok":true,"items":[{"app_id":"com.example.a","position":0,"blurb":"pick"}]}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -466,5 +475,118 @@ func TestPublisherAdminListForwardsOffsetAndQuery(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("accountd list path %q missing %s", got, want)
 		}
+	}
+}
+
+func TestPublisherMarketplaceAdminFeatured(t *testing.T) {
+	var mu sync.Mutex
+	var calls []marketCallRecord
+	mkt := fakeMarketplace(t, func(rec marketCallRecord) {
+		mu.Lock()
+		calls = append(calls, rec)
+		mu.Unlock()
+	})
+	last := func() marketCallRecord {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(calls) == 0 {
+			t.Fatalf("no upstream call recorded")
+		}
+		return calls[len(calls)-1]
+	}
+	countCalls := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(calls)
+	}
+
+	_, ts, cookie, _ := newMarketplaceSession(t, mkt.URL, []string{"publisher"}, nil)
+	_, adminTS, adminCookie, _ := newMarketplaceSession(t, mkt.URL, []string{"admin"}, nil)
+
+	// Publisher (non-admin) is denied without calling the marketplace.
+	before := countCalls()
+	if resp, _ := marketRequest(t, ts, cookie, http.MethodGet, "/publisher/api/marketplace/admin/featured", "", "", nil); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("publisher featured GET status=%d", resp.StatusCode)
+	}
+	if resp, _ := marketRequest(t, ts, cookie, http.MethodPut, "/publisher/api/marketplace/admin/featured", "http://example.test", "application/json", []byte(`{"items":[]}`)); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("publisher featured PUT status=%d", resp.StatusCode)
+	}
+	if countCalls() != before {
+		t.Fatalf("denied requests reached the marketplace")
+	}
+
+	// Admin GET forwards with the bearer token and passes the JSON through.
+	resp, data := marketRequest(t, adminTS, adminCookie, http.MethodGet, "/publisher/api/marketplace/admin/featured", "", "", nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(data), `"blurb":"pick"`) {
+		t.Fatalf("admin featured GET status=%d body=%s", resp.StatusCode, data)
+	}
+	rec := last()
+	if rec.Method != http.MethodGet || rec.Path != "/api/v1/marketplace/admin/featured" || rec.Auth != "Bearer access" {
+		t.Fatalf("featured GET upstream=%+v", rec)
+	}
+
+	// Admin PUT forwards the JSON body with CSRF enforced.
+	resp, data = marketRequest(t, adminTS, adminCookie, http.MethodPut, "/publisher/api/marketplace/admin/featured",
+		"http://example.test", "application/json", []byte(`{"items":[{"app_id":"com.example.a","blurb":"pick"}]}`))
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(data), `"ok":true`) {
+		t.Fatalf("admin featured PUT status=%d body=%s", resp.StatusCode, data)
+	}
+	rec = last()
+	if rec.Method != http.MethodPut || rec.Path != "/api/v1/marketplace/admin/featured" ||
+		!strings.Contains(rec.Body, `"blurb":"pick"`) || rec.ContentType != "application/json" {
+		t.Fatalf("featured PUT upstream=%+v", rec)
+	}
+
+	// Upstream error status/body passes through unchanged.
+	resp, data = marketRequest(t, adminTS, adminCookie, http.MethodPut, "/publisher/api/marketplace/admin/featured",
+		"http://example.test", "application/json", []byte(`{"items":[{"app_id":"BAD"}]}`))
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(data), "invalid_request") {
+		t.Fatalf("featured error passthrough status=%d body=%s", resp.StatusCode, data)
+	}
+
+	// CSRF: cross-origin PUT is rejected before upstream.
+	before = countCalls()
+	if resp, _ := marketRequest(t, adminTS, adminCookie, http.MethodPut, "/publisher/api/marketplace/admin/featured",
+		"https://evil.example", "application/json", []byte(`{"items":[]}`)); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-origin featured PUT status=%d", resp.StatusCode)
+	}
+	if resp, _ := marketRequest(t, adminTS, adminCookie, http.MethodPut, "/publisher/api/marketplace/admin/featured",
+		"", "", []byte(`{"items":[]}`)); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("non-JSON featured PUT status=%d", resp.StatusCode)
+	}
+	oversize := []byte(`{"items":[` + strings.Repeat(`{"app_id":"com.example.a","blurb":"x"},`, 700) + `]}`)
+	if resp, _ := marketRequest(t, adminTS, adminCookie, http.MethodPut, "/publisher/api/marketplace/admin/featured",
+		"http://example.test", "application/json", oversize); resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversize featured PUT status=%d", resp.StatusCode)
+	}
+	if countCalls() != before {
+		t.Fatalf("rejected writes reached the marketplace")
+	}
+
+	// Wrong method on the path returns JSON 405 (not the HTML page) and unknown paths 404.
+	resp, data = marketRequest(t, adminTS, adminCookie, http.MethodPost, "/publisher/api/marketplace/admin/featured", "", "", nil)
+	if resp.StatusCode != http.StatusMethodNotAllowed || !strings.Contains(string(data), "method_not_allowed") {
+		t.Fatalf("featured POST fallback status=%d body=%s", resp.StatusCode, data)
+	}
+	resp, _ = marketRequest(t, adminTS, adminCookie, http.MethodGet, "/publisher/api/marketplace/admin/nope", "", "", nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown admin path status=%d", resp.StatusCode)
+	}
+
+	// The featured_update audit kind is accepted by the audit proxy.
+	resp, data = marketRequest(t, adminTS, adminCookie, http.MethodGet,
+		"/publisher/api/marketplace/admin/audit?kind=featured_update&limit=5", "", "", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("featured audit filter status=%d body=%s", resp.StatusCode, data)
+	}
+	rec = last()
+	if !strings.Contains(rec.Path, "kind=featured_update") {
+		t.Fatalf("featured audit upstream=%+v", rec)
+	}
+
+	// Unconfigured marketplace URL returns 503 unsupported for featured routes too.
+	_, noMktTS, noMktCookie, _ := newMarketplaceSession(t, "", []string{"admin"}, nil)
+	if resp, _ := marketRequest(t, noMktTS, noMktCookie, http.MethodGet, "/publisher/api/marketplace/admin/featured", "", "", nil); resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("unconfigured featured GET status=%d", resp.StatusCode)
 	}
 }

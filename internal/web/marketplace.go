@@ -28,7 +28,8 @@ func validMarketChannel(s string) bool {
 }
 
 func validAuditKind(s string) bool {
-	return s == "channel_publish" || s == "channel_unpublish" || s == "metadata_update" || s == "app_metadata_update"
+	return s == "channel_publish" || s == "channel_unpublish" || s == "metadata_update" ||
+		s == "app_metadata_update" || s == "featured_update"
 }
 
 // requireMarketplaceSession enforces a signed-in session, same-origin writes and
@@ -348,6 +349,27 @@ func (s *Server) handlePublisherMarketplaceAppMeta(w http.ResponseWriter, r *htt
 	}
 	s.marketplaceForward(w, r, sess, http.MethodPut,
 		"/api/v1/marketplace/apps/"+url.PathEscape(app)+"/meta", body)
+}
+
+// Sprint 149: admin-curated featured list (admin only; PUT requires a JSON body).
+func (s *Server) handlePublisherMarketplaceAdminFeaturedGet(w http.ResponseWriter, r *http.Request) {
+	sess, ok := s.requireMarketplaceSession(w, r, true)
+	if !ok {
+		return
+	}
+	s.marketplaceForward(w, r, sess, http.MethodGet, "/api/v1/marketplace/admin/featured", nil)
+}
+
+func (s *Server) handlePublisherMarketplaceAdminFeaturedPut(w http.ResponseWriter, r *http.Request) {
+	sess, ok := s.requireMarketplaceSession(w, r, true)
+	if !ok {
+		return
+	}
+	body, ok := s.readJSONBody(w, r, 16*1024)
+	if !ok {
+		return
+	}
+	s.marketplaceForward(w, r, sess, http.MethodPut, "/api/v1/marketplace/admin/featured", body)
 }
 
 func (s *Server) handlePublisherMarketplaceAudit(w http.ResponseWriter, r *http.Request) {

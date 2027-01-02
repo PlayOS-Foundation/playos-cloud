@@ -95,6 +95,10 @@
 		reverse_proxy marketplaced:8080
 	}
 	# S146: crawl hints served by marketplaced.
+	# S149: portal service worker (root scope).
+	handle /sw.js {
+		reverse_proxy marketplaced:8080
+	}
 	handle /robots.txt {
 		reverse_proxy marketplaced:8080
 	}

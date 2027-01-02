@@ -200,6 +200,8 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("GET /publisher/api/marketplace/apps/{app}", s.handlePublisherMarketplaceAppView)
 	s.mux.HandleFunc("PUT /publisher/api/marketplace/apps/{app}/meta", s.handlePublisherMarketplaceAppMeta)
 	s.mux.HandleFunc("GET /publisher/api/marketplace/admin/audit", s.handlePublisherMarketplaceAudit)
+	s.mux.HandleFunc("GET /publisher/api/marketplace/admin/featured", s.handlePublisherMarketplaceAdminFeaturedGet)
+	s.mux.HandleFunc("PUT /publisher/api/marketplace/admin/featured", s.handlePublisherMarketplaceAdminFeaturedPut)
 	s.mux.HandleFunc("/", s.handleStatic)
 	return s, nil
 }

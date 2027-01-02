@@ -74,6 +74,11 @@ if grep -q 'handle /robots.txt {' "$caddy" && grep -q 'handle /sitemap.xml {' "$
 else
     bad "Caddyfile must route /robots.txt and /sitemap.xml to marketplaced"
 fi
+if grep -q 'handle /sw.js {' "$caddy"; then
+    ok "Caddyfile routes /sw.js to the store"
+else
+    bad "Caddyfile must route /sw.js to marketplaced"
+fi
 for needle in     'Strict-Transport-Security'     'X-Content-Type-Options'     'X-Frame-Options'     'Referrer-Policy'     'Permissions-Policy'     '-Server'; do
     if grep -qF -- "$needle" "$caddy"; then
         ok "Caddyfile security headers include $needle"

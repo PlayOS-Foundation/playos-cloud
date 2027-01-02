@@ -988,6 +988,77 @@ status, bad_meta = req(player, "PUT", "/publisher/api/marketplace/apps/com.examp
                        {"screenshots": ["http://insecure.example/x.png"]}, headers={"Origin": origin})
 assert status == 400 and err_code(bad_meta) == "invalid_metadata", (status, bad_meta)
 print("ok   proxy passes through marketplace validation errors (invalid_metadata)")
+
+# Sprint 149: featured list + download stats + service worker through the real stack.
+import time
+
+store_origin = origin.replace("://auth.", "://store.")
+
+def public_get(path):
+    with urllib.request.urlopen(store_origin + path, timeout=30) as r:
+        return r.status, r.read(), dict(r.headers)
+
+status, forb_feat = req(player, "GET", "/publisher/api/marketplace/admin/featured")
+assert status == 403 and err_code(forb_feat) == "forbidden_publisher", (status, forb_feat)
+status, forb_put = req(player, "PUT", "/publisher/api/marketplace/admin/featured",
+                       {"items": []}, headers={"Origin": origin})
+assert status == 403, (status, forb_put)
+print("ok   publisher cannot read or write the admin featured list (403)")
+
+status, saved = req(admin, "PUT", "/publisher/api/marketplace/admin/featured",
+                    {"items": [{"app_id": "com.example.rehearsal", "blurb": "Rehearsal pick"}]},
+                    headers={"Origin": origin})
+assert status == 200 and saved.get("items", [{}])[0].get("blurb") == "Rehearsal pick", (status, saved)
+status, admin_feat = req(admin, "GET", "/publisher/api/marketplace/admin/featured")
+assert status == 200 and [i.get("app_id") for i in admin_feat.get("items", [])] == ["com.example.rehearsal"], (status, admin_feat)
+print("ok   admin featured list round-trips through the proxy")
+
+status, body, _ = public_get("/api/v1/marketplace/featured.json")
+featured_doc = json.loads(body)
+assert status == 200 and [i.get("app_id") for i in featured_doc.get("items", [])] == ["com.example.rehearsal"], featured_doc
+assert featured_doc["items"][0].get("blurb") == "Rehearsal pick", featured_doc
+print("ok   public featured.json lists the curated published app")
+
+status, sw_body, sw_headers = public_get("/sw.js")
+assert status == 200 and b"playos-store-v" in sw_body, (status, sw_body[:80])
+assert sw_headers.get("Content-Type", "").startswith("text/javascript"), sw_headers
+assert sw_headers.get("Service-Worker-Allowed") == "/", sw_headers
+print("ok   /sw.js is served with worker headers through Caddy")
+
+status, pkg_body, _ = public_get("/packages/com.example.rehearsal/1.0.0/com.example.rehearsal-1.0.0.gpk")
+assert status == 200 and len(pkg_body) > 1000, (status, len(pkg_body))
+
+def owner_downloads():
+    status, listing = req(player, "GET", "/publisher/api/marketplace/packages?status=published")
+    assert status == 200, (status, listing)
+    rows = [p for p in listing.get("packages", [])
+            if p.get("app_id") == "com.example.rehearsal" and p.get("version") == "1.0.0"]
+    assert rows, listing
+    return rows[0].get("downloads")
+
+downloads = 0
+for _ in range(40):
+    downloads = int(owner_downloads() or 0)
+    if downloads >= 1:
+        break
+    time.sleep(0.1)
+assert downloads >= 1, downloads
+print("ok   downloading the .gpk increments the aggregate counter shown to the owner")
+
+try:
+    public_get("/api/v1/marketplace/packages/com.example.rehearsal/1.0.0/stats")
+    raise AssertionError("anonymous stats must be rejected")
+except urllib.error.HTTPError as e:
+    assert e.code == 401, e.code
+status, pub_detail, _ = public_get("/api/v1/marketplace/packages/com.example.rehearsal/1.0.0")
+pub_pkg = json.loads(pub_detail).get("package", {})
+assert "downloads" not in pub_pkg, pub_pkg
+print("ok   stats requires authentication and public package detail exposes no downloads")
+
+status, feat_audit = req(admin, "GET",
+    "/publisher/api/marketplace/admin/audit?kind=featured_update&limit=5")
+assert status == 200 and any(e.get("kind") == "featured_update" for e in feat_audit.get("events") or []), (status, feat_audit)
+print("ok   featured list changes are audited as featured_update")
 PYMKT
 
 echo "== cloud definitions reconcile (Sprint 136) =="

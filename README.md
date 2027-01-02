@@ -35,7 +35,10 @@ never receives a token. Configure with `PLAYOS_WEB_MARKETPLACE_URL` (compose def
 (default `1073741824`). Uploads stream through `http.MaxBytesReader` + a 15-minute client
 timeout; all mutating routes use the existing `sameOriginWrite` CSRF guard and role checks
 (`publisher`/`admin` for packages/metadata, `admin` for audit). Tests:
-`internal/web/marketplace_test.go`; the local Compose rehearsal lives in
+`internal/web/marketplace_test.go`; Sprint 149 adds admin-only
+`GET/PUT /publisher/api/marketplace/admin/featured` (featured list proxy) and the
+`featured_update` audit kind, and the store host's Caddyfile routes `/sw.js` to
+`marketplaced`; the local Compose rehearsal lives in
 `identity/scripts/test-public-local.sh`; `/publisher/api/` fallbacks return JSON 405/404.
 
 ## BFF page browser checks (Sprint 144)
