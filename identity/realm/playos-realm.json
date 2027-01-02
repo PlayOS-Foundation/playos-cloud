@@ -92,8 +92,7 @@
           "realm": [
             "offline_access",
             "uma_authorization",
-            "player",
-            "earlybird"
+            "player"
           ],
           "client": {
             "account": [
@@ -379,7 +378,21 @@
       ]
     }
   },
-  "groups": [],
+  "groups": [
+    {
+      "name": "earlybird",
+      "path": "/earlybird",
+      "subGroups": [],
+      "attributes": {},
+      "realmRoles": [
+        "earlybird"
+      ],
+      "clientRoles": {}
+    }
+  ],
+  "defaultGroups": [
+    "/earlybird"
+  ],
   "defaultRole": {
     "name": "default-roles-${REALM_NAME}",
     "description": "${role_default-roles}",

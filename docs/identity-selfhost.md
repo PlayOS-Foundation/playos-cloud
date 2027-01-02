@@ -153,7 +153,7 @@ and CI (fresh database). Back up PostgreSQL before any forced re-import; see
 | Item | Value |
 |---|---|
 | Realm | `playos`, display `PlayOSUniverse` (tenant copies rename both) |
-| Roles | `admin`, `player`, `publisher`, `earlybird` (Early Bird accounts are parked on the welcome page; admin/publisher bypass); default role composite includes `player` + `earlybird` |
+| Roles | `admin`, `player`, `publisher`, `earlybird` (Early Bird accounts are parked on the welcome page; admin/publisher bypass); default role composite includes `player`; the realm default group `earlybird` grants `earlybird` to every new user |
 | Access token lifespan | 300 s |
 | SSO idle / max | 1800 s / 36000 s |
 | Refresh | revocable, `refreshTokenMaxReuse = 0` |
