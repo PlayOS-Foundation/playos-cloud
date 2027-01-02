@@ -56,6 +56,7 @@ git-ignored and must never be committed.
 | `KC_ADMIN_USERNAME` / `KC_ADMIN_PASSWORD` | yes | Optional dedicated admin for `apply-secrets.sh` after the bootstrap admin is retired/removed |
 | `PROXY_DOMAIN` | no | Public or LAN hostname served by Caddy (Sprint 103 public default `auth.playos.dev`) |
 | `PLAYOS_WEB_ORIGIN` | no | Origin (scheme://host[:port]) of the PlayOS website and BFF; rendered into `playos-web` redirect/web origins; must match the browser origin |
+| `PLAYOS_SITE_ORIGIN` | no | Public origin of the static `playos.dev` site (default `https://playos.dev`); rendered into the `playos-web` post-logout redirect URIs so sign-out can return to the site |
 | `PLAYOS_WEB_DOMAIN` | no | Optional second Caddy site hostname for the two-host LAN Caddyfile; unused by the single-host public Caddyfile |
 | `PLAYOS_WEB_SESSION_KEY` | yes | HMAC key for the BFF OIDC state cookie (hex/random string; unset = ephemeral key) |
 | `PLAYOS_WEB_SESSION_TTL` | no | BFF session lifetime (default `8h`) |
@@ -287,12 +288,14 @@ The BFF exposes two env-gated allowlists (both default empty = same-origin only)
 
 | Variable | Meaning |
 |---|---|
-| `PLAYOS_WEB_ALLOWED_NEXT_ORIGINS` | Comma-separated absolute origins (`scheme://host`) accepted as `?next=` targets on `/auth/login` and `/auth/register`; relative paths work as before. Unlisted origins fall back to `/`. |
+| `PLAYOS_WEB_ALLOWED_NEXT_ORIGINS` | Comma-separated absolute origins (`scheme://host`) accepted as `?next=` targets on `/auth/login`, `/auth/register` and `/auth/logout`; relative paths work as before. Unlisted origins fall back to `/`. |
 | `PLAYOS_WEB_CORS_ORIGINS` | Comma-separated absolute origins allowed credentialed CORS on `/auth/session` and `/auth/logout` (`POST`/`GET`/`OPTIONS`); exact origin echo + `Vary: Origin`, never a wildcard. |
 
-Public deployment values: `PLAYOS_WEB_ALLOWED_NEXT_ORIGINS=https://store.playos.dev` and
-`PLAYOS_WEB_CORS_ORIGINS=https://store.playos.dev,https://playos.dev`. Malformed origins
-fail BFF startup. The portal and the Foundation `Store` link use these to keep one
+Public deployment values: `PLAYOS_WEB_ALLOWED_NEXT_ORIGINS=https://store.playos.dev,https://playos.dev` and
+`PLAYOS_WEB_CORS_ORIGINS=https://store.playos.dev,https://playos.dev`. `playos.dev` is also an
+allowed `?next=` target so `/auth/logout?next=https://playos.dev/` returns to the site after
+signing out (rendered into the `playos-web` post-logout redirect URIs via `PLAYOS_SITE_ORIGIN`).
+Malformed origins fail BFF startup. The portal and the Foundation `Store` link use these to keep one
 PlayOSUniverse session across `playos.dev` ↔ `store.playos.dev` ↔ `auth.playos.dev`.
 
 ## Public deployment (Sprint 103 — auth.playos.dev)

@@ -43,7 +43,7 @@ if [ -n "$SMTP_HOST" ] && [ -n "$SMTP_FROM" ]; then
     smtp_configured=true
 fi
 
-envsubst '${REALM_NAME} ${REALM_DISPLAY_NAME} ${PLAYOS_TENANT} ${PLAYOS_WEB_ORIGIN} ${GOOGLE_CLIENT_ID} ${GITHUB_CLIENT_ID}' \
+envsubst '${REALM_NAME} ${REALM_DISPLAY_NAME} ${PLAYOS_TENANT} ${PLAYOS_WEB_ORIGIN} ${PLAYOS_SITE_ORIGIN} ${GOOGLE_CLIENT_ID} ${GITHUB_CLIENT_ID}' \
     < "$template" > "$tmp"
 
 jq \

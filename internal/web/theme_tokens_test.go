@@ -137,7 +137,7 @@ func TestActivatePageLoadsTokensAndBumpedStyleAsset(t *testing.T) {
 	html := string(body)
 	for _, want := range []string{
 		`href="/assets/tokens.css?v=1"`,
-		`href="/assets/style.css?v=6"`,
+		`href="/assets/style.css?v=7"`,
 		`href="/assets/auth.css?v=3"`,
 	} {
 		if !strings.Contains(html, want) {

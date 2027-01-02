@@ -94,6 +94,7 @@ Edit `identity/.env` (never commit it). Required public values:
 ```sh
 PROXY_DOMAIN=auth.playos.dev
 PLAYOS_WEB_ORIGIN=https://auth.playos.dev
+PLAYOS_SITE_ORIGIN=https://playos.dev
 KC_HOSTNAME=https://auth.playos.dev
 CADDYFILE=./proxy/Caddyfile
 ACME_EMAIL=<real ACME mailbox>
@@ -373,13 +374,15 @@ The PlayOS Store player portal (`https://store.playos.dev`, served by `marketpla
 reuses this BFF for player sign-in. Add to `identity/.env`:
 
 ```sh
-PLAYOS_WEB_ALLOWED_NEXT_ORIGINS=https://store.playos.dev
+PLAYOS_WEB_ALLOWED_NEXT_ORIGINS=https://store.playos.dev,https://playos.dev
 PLAYOS_WEB_CORS_ORIGINS=https://store.playos.dev,https://playos.dev
 ```
 
-`PLAYOS_WEB_ALLOWED_NEXT_ORIGINS` lets `/auth/login` and `/auth/register` return to the
-allowlisted absolute origin (`?next=https://store.playos.dev/...`); relative paths always
-work. `PLAYOS_WEB_CORS_ORIGINS` enables exact-origin credentialed CORS
+`PLAYOS_WEB_ALLOWED_NEXT_ORIGINS` lets `/auth/login`, `/auth/register` and `/auth/logout`
+return to an allowlisted absolute origin (`?next=https://store.playos.dev/...`,
+`?next=https://playos.dev/`); relative paths always work. After changing the realm template
+(`PLAYOS_SITE_ORIGIN` adds `https://playos.dev/*` to the `playos-web` post-logout redirect
+URIs), re-render and apply the realm (`./scripts/render-realm.sh && ./scripts/apply-realm.sh`). `PLAYOS_WEB_CORS_ORIGINS` enables exact-origin credentialed CORS
 (`Access-Control-Allow-Origin: <origin>`, `Access-Control-Allow-Credentials: true`,
 `Vary: Origin`) on `/auth/session` and `/auth/logout` only — `playos.dev` needs it for the
 session-aware Store link, `store.playos.dev` for the signed-in header. Empty values keep

@@ -551,6 +551,34 @@ func TestCORSHeadersOnSessionAndLogout(t *testing.T) {
 	}
 }
 
+func TestLogoutHonoursAllowedNext(t *testing.T) {
+	_, _, ts := newTestServerWith(t, func(c *Config) {
+		c.AllowedNextOrigins = []string{"https://store.playos.dev", "https://playos.dev"}
+	})
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	cases := []struct{ query, want string }{
+		{"", "http://example.test/"},
+		{"?next=" + url.QueryEscape("https://playos.dev/"), "https://playos.dev/"},
+		{"?next=" + url.QueryEscape("https://store.playos.dev/app/com.example.demo"), "https://store.playos.dev/app/com.example.demo"},
+		{"?next=" + url.QueryEscape("https://evil.test/"), "http://example.test/"},
+		{"?next=" + url.QueryEscape("//evil.test/"), "http://example.test/"},
+		{"?next=" + url.QueryEscape("/activate"), "http://example.test/activate"},
+	}
+	for _, tc := range cases {
+		resp, err := noRedirect.Get(ts.URL + "/auth/logout" + tc.query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusFound {
+			t.Fatalf("logout%s status=%d", tc.query, resp.StatusCode)
+		}
+		if got := resp.Header.Get("Location"); got != tc.want {
+			t.Fatalf("logout%s Location=%q want %q", tc.query, got, tc.want)
+		}
+	}
+}
+
 func TestLoginReturnsToAllowedAbsoluteOrigin(t *testing.T) {
 	_, m, ts := newTestServerWith(t, func(c *Config) {
 		c.AllowedNextOrigins = []string{"https://store.playos.dev"}

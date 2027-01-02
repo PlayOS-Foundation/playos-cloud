@@ -445,18 +445,26 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 	}
 	s.clearSessionCookie(w)
+	target := s.allowedNext(r.URL.Query().Get("next"))
+	if target != "/" {
+		if strings.HasPrefix(target, "/") {
+			target = s.origin() + target
+		}
+	} else {
+		target = s.origin() + "/"
+	}
 	if sess != nil && sess.IDToken != "" {
 		u, err := url.Parse(s.cfg.LogoutURL)
 		if err == nil {
 			q := u.Query()
 			q.Set("id_token_hint", sess.IDToken)
-			q.Set("post_logout_redirect_uri", s.origin()+"/")
+			q.Set("post_logout_redirect_uri", target)
 			u.RawQuery = q.Encode()
 			http.Redirect(w, r, u.String(), http.StatusFound)
 			return
 		}
 	}
-	http.Redirect(w, r, "/", http.StatusFound)
+	http.Redirect(w, r, target, http.StatusFound)
 }
 
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
@@ -505,7 +513,7 @@ var activateTmpl = template.Must(template.New("activate").Parse(`<!doctype html>
 <title>Link your device — PlayOSUniverse</title>
 <meta name="theme-color" content="#06142e">
 <link rel="stylesheet" href="/assets/tokens.css?v=1">
-<link rel="stylesheet" href="/assets/style.css?v=6">
+<link rel="stylesheet" href="/assets/style.css?v=7">
 <link rel="stylesheet" href="/assets/auth.css?v=3">
 </head>
 <body>
