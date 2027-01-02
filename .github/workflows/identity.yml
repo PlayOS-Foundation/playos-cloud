@@ -112,6 +112,9 @@ jobs:
       - name: Public deployment config checks (Sprint 103)
         run: ./identity/scripts/test-public-config.sh
 
+      - name: Keycloak login-theme message parity (Sprint 150)
+        run: ./identity/scripts/check-keycloak-messages.sh
+
       - name: Security audit (static, Sprint 120)
         run: ./identity/scripts/security-audit.sh --static
 

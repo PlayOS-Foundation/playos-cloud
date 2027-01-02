@@ -553,6 +553,64 @@ func TestCORSHeadersOnSessionAndLogout(t *testing.T) {
 	}
 }
 
+func TestActivateAndErrorPageLocalization(t *testing.T) {
+	_, _, ts := newTestServerWith(t, nil)
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := http.Get(ts.URL + "/activate?lang=de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("activate de status=%d", resp.StatusCode)
+	}
+	html := string(body)
+	for _, want := range []string{`<html lang="de">`, "Ihr PlayOS-Gerät verknüpfen", "Gerätecode", "Weiter", "style.css?v=8", `hreflang="de"`} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("activate de missing %q", want)
+		}
+	}
+	// Unknown locales fall back to English.
+	resp, err = http.Get(ts.URL + "/activate?lang=xx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(body), `<html lang="en">`) || !strings.Contains(string(body), "Link your PlayOS device") {
+		t.Fatalf("activate fallback not English: %s", body)
+	}
+	// The error page honours ?lang=de too.
+	resp, err = noRedirect.Get(ts.URL + "/auth/callback?lang=de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("callback error status=%d", resp.StatusCode)
+	}
+	if !strings.Contains(string(body), `<html lang="de">`) || !strings.Contains(string(body), "Anmeldefehler") || !strings.Contains(string(body), "Erneut versuchen") {
+		t.Fatalf("error page de missing localized text: %s", body)
+	}
+	// The activate page sets the shared locale cookie when ?lang= is explicit.
+	resp, err = http.Get(ts.URL + "/activate?lang=de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	foundCookie := false
+	for _, c := range resp.Cookies() {
+		if c.Name == "playos.lang" && c.Value == "de" {
+			foundCookie = true
+		}
+	}
+	if !foundCookie {
+		t.Fatalf("missing playos.lang cookie")
+	}
+}
+
 func TestLogoutHonoursAllowedNext(t *testing.T) {
 	_, _, ts := newTestServerWith(t, func(c *Config) {
 		c.AllowedNextOrigins = []string{"https://store.playos.dev", "https://playos.dev"}

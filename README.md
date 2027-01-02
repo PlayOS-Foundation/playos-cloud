@@ -64,3 +64,13 @@ The `web-pages` job in `.github/workflows/account.yml` runs the same suite with 
 ## License
 
 Licensed under **AGPL-3.0-only** — see [`LICENSE`](LICENSE): at the repository root; `daemon/` is MIT (`daemon/LICENSE`); third-party components keep their own licenses — see THIRD_PARTY_NOTICES.md.
+
+## Localization (Sprint 150)
+
+The BFF-hosted `/activate` page and the sign-in error page are localized in
+`internal/web/i18n.go` (`?lang=en|de`, the shared `playos.lang` cookie,
+`Accept-Language`, English fallback; English stays the default). The Keycloak
+PlayOS login theme carries `messages_en.properties` + `messages_de.properties`
+and `locales=en,de` in `theme.properties`; `identity/scripts/check-keycloak-messages.sh`
+checks key/placeholder parity and `locales=` completeness and runs in
+`account.yml` and `identity.yml`.

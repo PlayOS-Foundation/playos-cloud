@@ -369,27 +369,27 @@ func (s *Server) beginAuth(w http.ResponseWriter, r *http.Request, register bool
 func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	if e := r.URL.Query().Get("error"); e != "" {
 		desc := r.URL.Query().Get("error_description")
-		s.renderError(w, "Sign-in failed: "+e+" "+desc)
+		s.renderError(w, r, "Sign-in failed: "+e+" "+desc)
 		return
 	}
 	code := r.URL.Query().Get("code")
 	state := r.URL.Query().Get("state")
 	if code == "" || state == "" {
-		s.renderError(w, "Sign-in failed: missing code or state.")
+		s.renderError(w, r, "Sign-in failed: missing code or state.")
 		return
 	}
 	payload, err := s.readStateCookie(r)
 	if err != nil {
-		s.renderError(w, "Sign-in failed: the sign-in attempt expired. Please try again.")
+		s.renderError(w, r, "Sign-in failed: the sign-in attempt expired. Please try again.")
 		return
 	}
 	s.clearStateCookie(w)
 	if payload.State != state {
-		s.renderError(w, "Sign-in failed: state mismatch.")
+		s.renderError(w, r, "Sign-in failed: state mismatch.")
 		return
 	}
 	if s.cfg.Now().Unix()-payload.Created > int64(stateTTL.Seconds()) {
-		s.renderError(w, "Sign-in failed: the sign-in attempt expired. Please try again.")
+		s.renderError(w, r, "Sign-in failed: the sign-in attempt expired. Please try again.")
 		return
 	}
 	form := url.Values{}
@@ -400,12 +400,12 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	form.Set("code_verifier", payload.Verifier)
 	tok, err := s.exchangeToken(r, form)
 	if err != nil {
-		s.renderError(w, "Sign-in failed: "+err.Error())
+		s.renderError(w, r, "Sign-in failed: "+err.Error())
 		return
 	}
 	claims, err := s.verifyIDToken(tok.IDToken, payload.Nonce)
 	if err != nil {
-		s.renderError(w, "Sign-in failed: "+err.Error())
+		s.renderError(w, r, "Sign-in failed: "+err.Error())
 		return
 	}
 	sid := randToken(32)
@@ -500,22 +500,27 @@ func normalizeUserCode(raw string) string {
 }
 
 type activateView struct {
-	SignedIn bool
-	Username string
-	Email    string
-	Error    string
-	Code     string
+	SignedIn  bool
+	Username  string
+	Email     string
+	Error     string
+	Code      string
+	Lang      string
+	LangEnURL string
+	LangDeURL string
 }
 
-var activateTmpl = template.Must(template.New("activate").Parse(`<!doctype html>
-<html lang="en">
+var activateTmpl = template.Must(template.New("activate").Funcs(template.FuncMap{
+	"t": webText,
+}).Parse(`<!doctype html>
+<html lang="{{.Lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Link your device — PlayOSUniverse</title>
+<title>{{t .Lang "activate.title"}}</title>
 <meta name="theme-color" content="#06142e">
 <link rel="stylesheet" href="/assets/tokens.css?v=1">
-<link rel="stylesheet" href="/assets/style.css?v=7">
+<link rel="stylesheet" href="/assets/style.css?v=8">
 <link rel="stylesheet" href="/assets/auth.css?v=3">
 </head>
 <body>
@@ -537,46 +542,63 @@ var activateTmpl = template.Must(template.New("activate").Parse(`<!doctype html>
         </svg>
         <span class="activate-brand-text">
           <span class="activate-brand-name">Play<span class="activate-brand-accent">OS</span></span>
-          <span class="activate-brand-sub">PlayOSUniverse account</span>
+          <span class="activate-brand-sub">{{t .Lang "activate.brand_sub"}}</span>
         </span>
       </a>
     </div>
     <div class="auth-card">
-      <p class="section-kicker">PlayOSUniverse</p>
-      <h1>Link your PlayOS device</h1>
+      <p class="section-kicker">{{t .Lang "activate.kicker"}}</p>
+      <h1>{{t .Lang "activate.h1"}}</h1>
       {{if .SignedIn}}
-      <p class="auth-sub">Signed in as <strong>{{.Username}}</strong>{{if .Email}} ({{.Email}}){{end}}.</p>
+      <p class="auth-sub">{{t .Lang "activate.signed_in_as"}} <strong>{{.Username}}</strong>{{if .Email}} ({{.Email}}){{end}}.</p>
       {{else}}
-      <p class="auth-sub">Enter the code shown on your PlayOS device screen. You will be asked to sign in first.</p>
+      <p class="auth-sub">{{t .Lang "activate.sub_signed_out"}}</p>
       {{end}}
       {{if .Error}}<p class="auth-status auth-status-error" role="alert">{{.Error}}</p>{{end}}
       <form method="get" action="/activate">
+        <input type="hidden" name="lang" value="{{.Lang}}">
         <div class="field">
-          <label for="user-code">Device code</label>
+          <label for="user-code">{{t .Lang "activate.code_label"}}</label>
           <input type="text" id="user-code" name="user_code" value="{{.Code}}" placeholder="ABCD-EFGH" autocomplete="off" autocapitalize="characters" required>
         </div>
-        <button type="submit" class="btn btn-primary btn-block">Continue</button>
+        <button type="submit" class="btn btn-primary btn-block">{{t .Lang "activate.continue"}}</button>
       </form>
       {{if .SignedIn}}
-      <p class="auth-note"><a href="/auth/logout">Sign out</a></p>
+      <p class="auth-note"><a href="/auth/logout">{{t .Lang "activate.sign_out"}}</a></p>
       {{else}}
-      <p class="auth-note"><a href="/auth/login?next=%2Factivate">Sign in to PlayOSUniverse</a></p>
+      <p class="auth-note"><a href="/auth/login?next=%2Factivate">{{t .Lang "activate.sign_in"}}</a></p>
       {{end}}
     </div>
     <div class="activate-footer">
       <span class="activate-footer-mark">PlayOS</span>
-      <span>One account across your console</span>
+      <span>{{t .Lang "activate.footer_tagline"}}</span>
+      <span class="lang-switcher">
+        <span class="lang-switcher-label">{{t .Lang "activate.language"}}</span>
+        <a href="{{.LangEnURL}}" hreflang="en" lang="en">English</a>
+        <a href="{{.LangDeURL}}" hreflang="de" lang="de">Deutsch</a>
+      </span>
     </div>
   </div>
 </main>
 </body>
 </html>`))
 
+func activateLangURL(r *http.Request, code, lang string) string {
+	q := url.Values{}
+	if code != "" {
+		q.Set("user_code", code)
+	}
+	q.Set("lang", lang)
+	return "/activate?" + q.Encode()
+}
+
 func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request) {
 	raw := r.URL.Query().Get("user_code")
+	lang := webLocaleFor(r)
 	if raw == "" {
 		sess := s.currentSession(r)
-		view := activateView{SignedIn: sess != nil}
+		view := activateView{SignedIn: sess != nil, Lang: lang,
+			LangEnURL: activateLangURL(r, "", "en"), LangDeURL: activateLangURL(r, "", "de")}
 		if sess != nil {
 			view.Username = sess.Username
 			if view.Username == "" {
@@ -584,6 +606,7 @@ func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request) {
 			}
 			view.Email = sess.Email
 		}
+		s.setLocaleCookie(w, lang)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if err := activateTmpl.Execute(w, view); err != nil {
 			http.Error(w, "template error", http.StatusInternalServerError)
@@ -592,12 +615,14 @@ func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request) {
 	}
 	code := normalizeUserCode(raw)
 	if code == "" {
-		view := activateView{Error: "Enter a valid device code, like ABCD-EFGH."}
+		view := activateView{Error: webText(lang, "activate.error_invalid_code"), Lang: lang,
+			LangEnURL: activateLangURL(r, "", "en"), LangDeURL: activateLangURL(r, "", "de")}
 		if sess := s.currentSession(r); sess != nil {
 			view.SignedIn = true
 			view.Username = sess.Username
 			view.Email = sess.Email
 		}
+		s.setLocaleCookie(w, lang)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusBadRequest)
 		_ = activateTmpl.Execute(w, view)
@@ -605,12 +630,15 @@ func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.currentSession(r) == nil {
 		next := "/activate?user_code=" + url.QueryEscape(code)
+		if lang != "en" {
+			next += "&lang=" + lang
+		}
 		http.Redirect(w, r, "/auth/login?next="+url.QueryEscape(next), http.StatusFound)
 		return
 	}
 	u, err := url.Parse(s.cfg.DeviceVerifyURL)
 	if err != nil {
-		s.renderError(w, "Activation is misconfigured.")
+		s.renderError(w, r, webText(lang, "activate.error_misconfigured"))
 		return
 	}
 	q := u.Query()
@@ -772,10 +800,23 @@ func (s *Server) exchangeToken(r *http.Request, form url.Values) (tokenResponse,
 	return out, nil
 }
 
-func (s *Server) renderError(w http.ResponseWriter, msg string) {
+var errorTmpl = template.Must(template.New("err").Funcs(template.FuncMap{
+	"t": webText,
+}).Parse(`<!doctype html><html lang="{{.Lang}}"><head><meta charset="utf-8"><title>{{t .Lang "error.title"}}</title><link rel="stylesheet" href="/assets/auth.css"></head><body><main class="auth-main"><div class="wrap auth-layout"><div class="auth-card"><h1>{{t .Lang "error.h1"}}</h1><p class="auth-status auth-status-error" role="alert">{{.Msg}}</p><p class="auth-note"><a href="/auth/login">{{t .Lang "error.retry"}}</a></p></div></div></main></body></html>`))
+
+type errorView struct {
+	Lang string
+	Msg  string
+}
+
+func (s *Server) renderError(w http.ResponseWriter, r *http.Request, msg string) {
+	lang := "en"
+	if r != nil {
+		lang = webLocaleFor(r)
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusBadRequest)
-	_ = template.Must(template.New("err").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign-in error — PlayOSUniverse</title><link rel="stylesheet" href="/assets/auth.css"></head><body><main class="auth-main"><div class="wrap auth-layout"><div class="auth-card"><h1>Sign-in error</h1><p class="auth-status auth-status-error" role="alert">{{.}}</p><p class="auth-note"><a href="/auth/login">Try again</a></p></div></div></main></body></html>`)).Execute(w, msg)
+	_ = errorTmpl.Execute(w, errorView{Lang: lang, Msg: msg})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
