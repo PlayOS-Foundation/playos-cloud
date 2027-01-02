@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
 # Create the separate PlayOSUniverse account database/user on first init.
 set -eu
 : "${ACCOUNT_DB_PASSWORD:?ACCOUNT_DB_PASSWORD is required}"

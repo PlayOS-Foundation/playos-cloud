@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /* BFF page smoke + axe for the PlayOSUniverse auth pages (Sprint 144).
  * Runs against a locally started cmd/web (BFF_URL); skips when unset. */
 const { test, expect } = require("@playwright/test");

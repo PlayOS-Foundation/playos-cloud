@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Command savesd is the PlayOSUniverse P3 cloud saves service.
 package main
 

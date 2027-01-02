@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # Public identity smoke check (Sprint 103). Run from an off-LAN client (or with
 # a temporary hosts entry on the host); proves DNS/TLS, public issuer, disabled
 # admin/master routes and the BFF session endpoint.

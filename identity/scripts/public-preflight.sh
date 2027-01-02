@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # Public deployment preflight for the PlayOSUniverse identity stack (Sprint 103).
 # Checks non-secret configuration, local port bindings, ACME prerequisites and
 # optional DNS/WAN reachability. Never prints secret values.

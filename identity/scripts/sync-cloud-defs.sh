@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # sync-cloud-defs.sh — reconcile cloud leaderboard/achievement definitions from the
 # published marketplace catalog into leaderboardd/achievementd (Sprint 136).
 #

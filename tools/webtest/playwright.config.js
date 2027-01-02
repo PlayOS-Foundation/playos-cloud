@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 const { defineConfig, devices } = require("@playwright/test");
 
 /* The PlayOSUniverse BFF is started separately (locally: `go run ./cmd/web`

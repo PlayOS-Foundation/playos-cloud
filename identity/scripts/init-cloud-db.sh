@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # Create or update a cloud service database/role on an existing identity cluster.
 # Usage: init-cloud-db.sh <service>
 # Reads PLAYOS_<SERVICE>_DB_PASSWORD from the environment or identity/.env.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Command leaderboardd is the PlayOSUniverse P4 leaderboards service.
 package main
 

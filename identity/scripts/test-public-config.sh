@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # Host-only checks for the Sprint 103 public deployment configuration.
 # Does not start containers or require .env secrets: renders with explicit
 # environment values and inspects Caddyfile/template/output.

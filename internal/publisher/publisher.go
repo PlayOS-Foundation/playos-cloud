@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package publisher stores PlayOS publisher applications, their admin review
 // decisions and the audit trail (Sprint 126).
 package publisher

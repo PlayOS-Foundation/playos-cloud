@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Command accountd is the PlayOSUniverse P1 account service.
 package main
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # Public hosted-marketplace smoke check (Sprint 118 + S133).
 # Verifies https://store.playos.dev health, store metadata, signed catalog,
 # the embedded player portal (/ / /app/<id> / 404), Caddy security headers/Server

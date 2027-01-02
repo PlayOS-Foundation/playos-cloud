@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* playos-account daemon (Sprint 25) — internal declarations. */
 #ifndef PLAYOS_ACCOUNT_DAEMON_H
 #define PLAYOS_ACCOUNT_DAEMON_H

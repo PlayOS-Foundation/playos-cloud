@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # Back up the identity + cloud-service databases (Sprint 27/103/109/120).
 # Writes timestamped mode-600 SQL dumps to PLAYOS_BACKUP_DIR (default
 # /var/backups/playos-identity), keeps the newest PLAYOS_BACKUP_KEEP (default 14)

@@ -1,3 +1,5 @@
+> **License:** see [`README.md`](README.md) `## License`, `LICENSE` and `NOTICE`/`THIRD_PARTY_NOTICES.md`.
+
 # AGENTS.md — playos-cloud
 
 Guidance for AI agents and contributors working in this repository.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Command web is the PlayOSUniverse website BFF: OIDC authorization code +
 // PKCE for the public playos-web client, in-memory sessions, the
 // device-link /activate route and static hosting for the Foundation site.

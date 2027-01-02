@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package registration creates PlayOSUniverse accounts through the Keycloak
 // Admin API using a least-privilege service account. It always creates a
 // player-only account and never accepts role or privilege fields.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # Sprint 120: idempotent, non-destructive Keycloak hardening.
 #
 # Creates/updates the master-realm service-account client used by automation

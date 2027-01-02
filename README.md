@@ -60,3 +60,7 @@ BFF_URL=http://127.0.0.1:18080 npx playwright test
 
 The `web-pages` job in `.github/workflows/account.yml` runs the same suite with the
 `playos-foundation` site checked out under `playos-foundation/`.
+
+## License
+
+Licensed under **AGPL-3.0-only** — see [`LICENSE`](LICENSE): at the repository root; `daemon/` is MIT (`daemon/LICENSE`); third-party components keep their own licenses — see THIRD_PARTY_NOTICES.md.

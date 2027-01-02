@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # Render the committed realm template with environment values.
 # Output: realm/rendered/playos-realm.json (never committed, no secrets).
 set -euo pipefail

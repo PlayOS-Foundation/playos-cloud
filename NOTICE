@@ -1,0 +1,12 @@
+PlayOS — playos-cloud
+Copyright (c) 2026-2027 PlayOS contributors
+
+License structure:
+- Repository root (server services, APIs, migrations, web portal and other
+  PlayOS-authored code not listed below): GNU Affero General Public License
+  v3.0 only (AGPL-3.0-only); see LICENSE.
+- `daemon/` (on-device client component): MIT License; see `daemon/LICENSE`.
+- Third-party/vendored components, dependencies, container base images and
+  assets remain under their own licenses; see THIRD_PARTY_NOTICES.md and any
+  license files alongside them. The AGPL/MIT licenses do not apply to those
+  third-party components or to the PlayOS name, logo and brand marks.

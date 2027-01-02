@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package web implements the PlayOSUniverse website BFF: OIDC authorization
 // code + PKCE for the public playos-web client, in-memory sessions and the
 // device-link /activate route. It serves the static site from SiteDir.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # Render and apply the PlayOS realm template to the local identity stack,
 # then inject social IdP secrets from the environment.
 set -euo pipefail

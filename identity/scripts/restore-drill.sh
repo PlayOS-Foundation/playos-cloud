@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # Sprint 120: restore the latest encrypted restic backup snapshot into a
 # throwaway PostgreSQL container, verify the databases/table counts and the
 # presence of the restored .env/store key, then remove the container. Never

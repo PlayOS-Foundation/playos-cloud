@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # Render -> export live realm -> normalize -> diff. Fails on drift.
 set -euo pipefail
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Command mock runs a TLS mock of the Keycloak device/password/refresh/revoke
 // endpoints and the PlayOS account API for daemon contract tests.
 package main

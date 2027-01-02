@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # Run the Sprint 27 identity contract tests against the configured stack.
 set -euo pipefail
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # Shared helpers for the PlayOS identity stack scripts.
 # Never echo secret values.
 

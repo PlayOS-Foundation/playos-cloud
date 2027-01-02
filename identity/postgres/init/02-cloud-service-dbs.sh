@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
 # Fresh-volume hook: create databases/roles for optional PlayOS cloud services.
 # Any PLAYOS_<SERVICE>_DB_PASSWORD env var produces database/role playos_<service>.
 set -eu

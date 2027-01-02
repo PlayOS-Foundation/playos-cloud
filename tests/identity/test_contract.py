@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
 """Sprint 27 identity contract tests for the PlayOS realm.
 
 Covers:

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # User-preserving public-origin realm update (Sprint 103).
 # Updates playos-web redirect URIs / web origins and the realm hardening fields
 # in the LIVE realm via the Keycloak Admin API without deleting users/sessions.

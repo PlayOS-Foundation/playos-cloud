@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # Sprint 120: read-only security audit for the public PlayOSUniverse deployment.
 #
 #   security-audit.sh --static   repo-only checks (safe in CI, no secrets/VPS)

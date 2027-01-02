@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
 # Secret and image-pin hygiene scan for the identity stack.
 # Fails if the committed realm template contains secret material, a secret
 # file is tracked, or an image uses :latest.
