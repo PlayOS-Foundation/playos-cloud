@@ -98,6 +98,7 @@ func main() {
 		SecureCookies:      secure,
 		AllowedNextOrigins: splitCSV(os.Getenv("PLAYOS_WEB_ALLOWED_NEXT_ORIGINS")),
 		CORSOrigins:        splitCSV(os.Getenv("PLAYOS_WEB_CORS_ORIGINS")),
+		CookieDomain:       os.Getenv("PLAYOS_WEB_COOKIE_DOMAIN"),
 		AccountdURL:        strings.TrimRight(os.Getenv("PLAYOS_WEB_ACCOUNTD_URL"), "/"),
 		MarketplaceURL:     envOr("PLAYOS_WEB_MARKETPLACE_URL", ""),
 		MaxUploadBytes:     envInt64Or("PLAYOS_WEB_MAX_UPLOAD_BYTES", 1<<30),

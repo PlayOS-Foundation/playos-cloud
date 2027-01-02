@@ -290,6 +290,7 @@ The BFF exposes two env-gated allowlists (both default empty = same-origin only)
 |---|---|
 | `PLAYOS_WEB_ALLOWED_NEXT_ORIGINS` | Comma-separated absolute origins (`scheme://host`) accepted as `?next=` targets on `/auth/login`, `/auth/register` and `/auth/logout`; relative paths work as before. Unlisted origins fall back to `/`. |
 | `PLAYOS_WEB_CORS_ORIGINS` | Comma-separated absolute origins allowed credentialed CORS on `/auth/session` and `/auth/logout` (`POST`/`GET`/`OPTIONS`); exact origin echo + `Vary: Origin`, never a wildcard. |
+| `PLAYOS_WEB_COOKIE_DOMAIN` | Optional session-cookie `Domain` (e.g. `.playos.dev`) so sibling hosts such as `store.playos.dev` receive `playos_session` and can pass the marketplace pre-launch gate; empty keeps the cookie host-only. |
 
 Public deployment values: `PLAYOS_WEB_ALLOWED_NEXT_ORIGINS=https://store.playos.dev,https://playos.dev` and
 `PLAYOS_WEB_CORS_ORIGINS=https://store.playos.dev,https://playos.dev`. `playos.dev` is also an

@@ -70,8 +70,12 @@ type Config struct {
 	// CORSOrigins lists origins allowed to read /auth/session and /auth/logout
 	// cross-origin with credentials (e.g. https://store.playos.dev).
 	CORSOrigins []string
-	Now         func() time.Time
-	HTTPClient  *http.Client
+	// CookieDomain, when set (e.g. ".playos.dev"), scopes the session cookie to
+	// sibling hosts so store.playos.dev can present it to the marketplace
+	// pre-launch gate (Sprint 176). Empty keeps the cookie host-only.
+	CookieDomain string
+	Now          func() time.Time
+	HTTPClient   *http.Client
 }
 
 type session struct {
@@ -159,6 +163,10 @@ func New(cfg Config) (*Server, error) {
 	}
 	cfg.AllowedNextOrigins = allowedNext
 	cfg.CORSOrigins = corsOrigins
+	cfg.CookieDomain = strings.ToLower(strings.TrimSpace(cfg.CookieDomain))
+	if cfg.CookieDomain != "" && !cookieDomainRE.MatchString(cfg.CookieDomain) {
+		return nil, fmt.Errorf("web: invalid CookieDomain %q", cfg.CookieDomain)
+	}
 	s := &Server{
 		cfg:       cfg,
 		mux:       http.NewServeMux(),
@@ -499,6 +507,9 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 
 var userCodeRE = regexp.MustCompile(`^[A-Z0-9-]{4,32}$`)
 
+// cookieDomainRE matches an optional session-cookie Domain such as ".playos.dev".
+var cookieDomainRE = regexp.MustCompile(`^\.[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
+
 func normalizeUserCode(raw string) string {
 	c := strings.ToUpper(strings.TrimSpace(raw))
 	if !userCodeRE.MatchString(c) {
@@ -721,6 +732,7 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, sid string) {
 		Name:     sessionCookieName,
 		Value:    sid,
 		Path:     "/",
+		Domain:   s.cfg.CookieDomain,
 		MaxAge:   int(s.cfg.SessionTTL.Seconds()),
 		HttpOnly: true,
 		Secure:   s.cfg.SecureCookies,
@@ -733,6 +745,7 @@ func (s *Server) clearSessionCookie(w http.ResponseWriter) {
 		Name:     sessionCookieName,
 		Value:    "",
 		Path:     "/",
+		Domain:   s.cfg.CookieDomain,
 		MaxAge:   -1,
 		HttpOnly: true,
 		Secure:   s.cfg.SecureCookies,
