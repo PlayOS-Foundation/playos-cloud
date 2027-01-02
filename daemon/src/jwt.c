@@ -71,6 +71,52 @@ static int tok_eq(const char *json, const jsmntok_t *t, const char *s)
     return n == strlen(s) && memcmp(json + t->start, s, n) == 0;
 }
 
+/* Sprint 182: role lookup for account-link eligibility. Reads realm_access.roles
+ * from a decoded JWT payload (jsmn, same parser style as the claim checks). */
+static int jwt_payload_has_role(const char *payload, const char *role)
+{
+    if (!payload || !role || !role[0]) return 0;
+    enum { JWT_ROLE_TOKENS = 512 };
+    jsmntok_t *toks = malloc(sizeof(*toks) * JWT_ROLE_TOKENS);
+    if (!toks) return 0;
+    jsmn_parser p;
+    jsmn_init(&p);
+    int n = jsmn_parse(&p, payload, strlen(payload), toks, JWT_ROLE_TOKENS);
+    int found = 0;
+    if (n > 0) {
+        for (int i = 0; i < n && !found; i++) {
+            if (toks[i].type != JSMN_STRING || !tok_eq(payload, &toks[i], "roles"))
+                continue;
+            if (toks[i].parent < 0) continue;
+            int obj = toks[i].parent;
+            if (toks[obj].type != JSMN_OBJECT || obj == 0 || toks[obj].parent < 0)
+                continue;
+            int key = toks[obj].parent;
+            if (toks[key].type != JSMN_STRING ||
+                !tok_eq(payload, &toks[key], "realm_access"))
+                continue;
+            if (i + 1 >= n || toks[i + 1].type != JSMN_ARRAY) continue;
+            int arr = i + 1;
+            for (int j = arr + 1; j < n && toks[j].parent == arr; j++) {
+                if (toks[j].type == JSMN_STRING && tok_eq(payload, &toks[j], role)) {
+                    found = 1;
+                    break;
+                }
+            }
+        }
+    }
+    free(toks);
+    return found;
+}
+
+int jwt_token_has_role(const char *token, const char *role)
+{
+    if (!token || !token[0] || !role || !role[0]) return 0;
+    char payload[8192];
+    if (jwt_payload_json(token, payload, sizeof(payload)) < 0) return 0;
+    return jwt_payload_has_role(payload, role);
+}
+
 const uint8_t *jwks_find(const struct jwks_cache *cache, const char *kid)
 {
     for (int i = 0; i < cache->count; i++) {

@@ -451,7 +451,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	s.setSessionCookie(w, sid)
 	target := s.allowedNext(payload.Next)
-	if s.isEarlybird(sess) {
+	if s.isEarlybird(sess) && !strings.HasPrefix(target, "/activate") {
 		target = "/welcome"
 	}
 	http.Redirect(w, r, target, http.StatusFound)
@@ -617,8 +617,14 @@ func activateLangURL(r *http.Request, code, lang string) string {
 func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request) {
 	raw := r.URL.Query().Get("user_code")
 	lang := webLocaleFor(r)
+	sess := s.currentSession(r)
+	// Sprint 182: an Early Bird account cannot link a console — explicit blocked
+	// page (with or without a code) instead of the Keycloak device verification.
+	if sess != nil && s.isEarlybird(sess) {
+		s.renderActivateBlocked(w, r, sess, normalizeUserCode(raw), lang)
+		return
+	}
 	if raw == "" {
-		sess := s.currentSession(r)
 		view := activateView{SignedIn: sess != nil, Lang: lang,
 			LangEnURL: activateLangURL(r, "", "en"), LangDeURL: activateLangURL(r, "", "de")}
 		if sess != nil {
@@ -639,7 +645,7 @@ func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request) {
 	if code == "" {
 		view := activateView{Error: webText(lang, "activate.error_invalid_code"), Lang: lang,
 			LangEnURL: activateLangURL(r, "", "en"), LangDeURL: activateLangURL(r, "", "de")}
-		if sess := s.currentSession(r); sess != nil {
+		if sess != nil {
 			view.SignedIn = true
 			view.Username = sess.Username
 			view.Email = sess.Email
@@ -650,7 +656,7 @@ func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request) {
 		_ = activateTmpl.Execute(w, view)
 		return
 	}
-	if s.currentSession(r) == nil {
+	if sess == nil {
 		next := "/activate?user_code=" + url.QueryEscape(code)
 		if lang != "en" {
 			next += "&lang=" + lang

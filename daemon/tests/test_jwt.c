@@ -114,6 +114,51 @@ int main(void)
         strstr(pl, "\"x\":1") == NULL)
         return fail("jwt payload decode");
 
+    /* Sprint 182: realm_access.roles lookup for account-link eligibility. */
+    {
+        const char *hdr = "{\"alg\":\"RS256\"}";
+        char hb2[128], pb2[2048], tok2[2300];
+        const char *p1 = "{\"sub\":\"a\",\"realm_access\":{\"roles\":[\"player\",\"earlybird\"]}}";
+        b64url_enc((const uint8_t *)hdr, strlen(hdr), hb2);
+        b64url_enc((const uint8_t *)p1, strlen(p1), pb2);
+        snprintf(tok2, sizeof(tok2), "%s.%s.sig", hb2, pb2);
+        if (!jwt_token_has_role(tok2, "earlybird"))
+            return fail("earlybird role missed");
+        if (jwt_token_has_role(tok2, "admin"))
+            return fail("admin role false positive");
+        if (jwt_token_has_role(tok2, "publisher"))
+            return fail("publisher role false positive");
+
+        const char *p2 = "{\"realm_access\":{\"roles\":[\"player\",\"earlybird\",\"admin\"]},\"sub\":\"b\"}";
+        b64url_enc((const uint8_t *)p2, strlen(p2), pb2);
+        snprintf(tok2, sizeof(tok2), "%s.%s.sig", hb2, pb2);
+        if (!jwt_token_has_role(tok2, "admin"))
+            return fail("admin role missed");
+        if (jwt_token_has_role(tok2, "publisher"))
+            return fail("publisher role false positive (p2)");
+
+        /* A roles array outside realm_access must not count. */
+        const char *p3 = "{\"other\":{\"roles\":[\"earlybird\",\"admin\"]},"
+                         "\"realm_access\":{\"roles\":[\"player\"]},\"sub\":\"c\"}";
+        b64url_enc((const uint8_t *)p3, strlen(p3), pb2);
+        snprintf(tok2, sizeof(tok2), "%s.%s.sig", hb2, pb2);
+        if (jwt_token_has_role(tok2, "earlybird") || jwt_token_has_role(tok2, "admin"))
+            return fail("non-realm_access roles counted");
+        if (!jwt_token_has_role(tok2, "player"))
+            return fail("realm_access player missed");
+
+        /* No realm_access, malformed token: no roles. */
+        const char *p4 = "{\"sub\":\"d\"}";
+        b64url_enc((const uint8_t *)p4, strlen(p4), pb2);
+        snprintf(tok2, sizeof(tok2), "%s.%s.sig", hb2, pb2);
+        if (jwt_token_has_role(tok2, "earlybird"))
+            return fail("role found without realm_access");
+        if (jwt_token_has_role("not-a-token", "earlybird"))
+            return fail("malformed token matched a role");
+        if (jwt_token_has_role(NULL, "earlybird") || jwt_token_has_role(tok2, NULL))
+            return fail("null args matched a role");
+    }
+
     puts("test_jwt: OK");
     return 0;
 }

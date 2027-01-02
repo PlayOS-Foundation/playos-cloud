@@ -89,11 +89,11 @@ func getWithSession(t *testing.T, ts *httptest.Server, cookie *http.Cookie, path
 func TestEarlybirdParkedOnWelcome(t *testing.T) {
 	_, m, ts := newTestServer(t)
 	cookie, loc := loginRoles(t, ts, m, []string{"player", "earlybird"}, "/activate?user_code=ABCD-EFGH")
-	if loc != "/welcome" {
-		t.Fatalf("earlybird callback redirect = %q (want /welcome)", loc)
+	if loc != "/activate?user_code=ABCD-EFGH" {
+		t.Fatalf("earlybird callback redirect = %q (want the activation URL, which renders the blocked page)", loc)
 	}
 
-	for _, path := range []string{"/", "/activate", "/publisher", "/publisher/", "/licenses.html", "/auth/login", "/auth/register", "/index.html"} {
+	for _, path := range []string{"/", "/publisher", "/publisher/", "/licenses.html", "/auth/login", "/auth/register", "/index.html"} {
 		resp, body := getWithSession(t, ts, cookie, path)
 		if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/welcome" {
 			t.Fatalf("earlybird %s = %d %q (want 302 /welcome)", path, resp.StatusCode, resp.Header.Get("Location"))
@@ -192,5 +192,56 @@ func TestWelcomeSignedOutRedirectsToLogin(t *testing.T) {
 	}
 	if got := resp.Header.Get("Location"); got != "/auth/login?next=%2Fwelcome" {
 		t.Fatalf("signed-out /welcome redirect = %q", got)
+	}
+}
+
+// Sprint 182: an Early Bird account cannot link a console — /activate renders an
+// explicit blocked page (en/de) instead of redirecting to the device verification.
+func TestEarlybirdActivateBlockedPage(t *testing.T) {
+	_, m, ts := newTestServer(t)
+	cookie, _ := loginRoles(t, ts, m, []string{"player", "earlybird"}, "/welcome")
+
+	resp, body := getWithSession(t, ts, cookie, "/activate?user_code=ABCD-EFGH")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("earlybird /activate status = %d body=%s", resp.StatusCode, body)
+	}
+	for _, want := range []string{
+		"Activation blocked", "Early Bird", "player", "ABCD-EFGH",
+		"/auth/logout?next=", "/auth/register?next=", "https://playos.dev/",
+		"Switch account", "Create a new account",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("blocked page missing %q: %s", want, body)
+		}
+	}
+	if resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("blocked Cache-Control = %q", resp.Header.Get("Cache-Control"))
+	}
+
+	resp, body = getWithSession(t, ts, cookie, "/activate?user_code=ABCD-EFGH&lang=de")
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "Aktivierung blockiert") {
+		t.Fatalf("earlybird /activate de = %d %s", resp.StatusCode, body)
+	}
+
+	// /activate without a code is blocked too, and keeps the language switcher.
+	resp, body = getWithSession(t, ts, cookie, "/activate")
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "Activation blocked") {
+		t.Fatalf("earlybird /activate (no code) = %d %s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, "/activate?lang=en") {
+		t.Fatalf("blocked page missing language links: %s", body)
+	}
+
+	// Signed-out /activate still redirects to login, not the blocked page.
+	resp, _ = getWithSession(t, ts, nil, "/activate?user_code=ABCD-EFGH")
+	if resp.StatusCode != http.StatusFound || !strings.HasPrefix(resp.Header.Get("Location"), "/auth/login?next=") {
+		t.Fatalf("signed-out /activate = %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+
+	// An approved (non-earlybird) account still goes to the Keycloak verification.
+	okCookie, _ := loginRoles(t, ts, m, []string{"player"}, "/activate?user_code=ABCD-EFGH")
+	resp, _ = getWithSession(t, ts, okCookie, "/activate?user_code=ABCD-EFGH")
+	if resp.StatusCode != http.StatusFound || !strings.HasPrefix(resp.Header.Get("Location"), m.issuer+"/device?") {
+		t.Fatalf("approved /activate = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 }

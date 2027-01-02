@@ -321,6 +321,15 @@ static int link_success(struct account_state *st, const char *profile_id,
         snprintf(err, errsz, "denied");
         return -1;
     }
+    /* Sprint 182: an Early Bird account cannot link a console. The browser gate
+     * blocks /activate, and this check closes the direct Keycloak device-page
+     * path; admin/publisher bypass like everywhere else. */
+    if (jwt_token_has_role(access_token, "earlybird") &&
+        !jwt_token_has_role(access_token, "admin") &&
+        !jwt_token_has_role(access_token, "publisher")) {
+        snprintf(err, errsz, "earlybird");
+        return -1;
+    }
     if (!name[0]) snprintf(name, sizeof(name), "%s", sub);
     pthread_mutex_lock(&st->lock);
     struct profile_state *p = NULL;
@@ -475,6 +484,23 @@ static int profile_refresh(struct account_state *st, const char *profile_id,
                          tenant, sizeof(tenant), &exp) < 0 ||
         strcmp(tenant, st->cfg.tenant) != 0) {
         snprintf(err, errsz, "denied");
+        return -1;
+    }
+    /* Sprint 182: an account that became Early Bird / lost eligibility on
+     * refresh drops to re-auth (no ticket minting; the shell shows it). */
+    if (jwt_token_has_role(access, "earlybird") &&
+        !jwt_token_has_role(access, "admin") &&
+        !jwt_token_has_role(access, "publisher")) {
+        pthread_mutex_lock(&st->lock);
+        if (profile_load_locked(st, profile_id, &p) == 0) {
+            p->state = ACCT_REAUTH;
+            p->access_token[0] = '\0';
+            p->access_exp = 0;
+            p->next_refresh = 0;
+            p->refresh_queued = 0;
+        }
+        pthread_mutex_unlock(&st->lock);
+        snprintf(err, errsz, "earlybird");
         return -1;
     }
     if (seal_profile_token(st, profile_id, newrefresh, account_id, display_name,

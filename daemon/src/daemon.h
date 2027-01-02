@@ -199,6 +199,7 @@ char *http_urlencode(const char *s);
 int b64url_decode(const char *in, size_t inlen, uint8_t *out,
                   size_t outsz, size_t *outlen);
 int jwt_payload_json(const char *token, char *out, size_t outsz);
+int jwt_token_has_role(const char *token, const char *role);
 int jwks_fetch(const struct account_config *cfg, struct jwks_cache *cache,
                int force_refresh);
 int ticket_verify(const struct account_config *cfg, struct jwks_cache *cache,
