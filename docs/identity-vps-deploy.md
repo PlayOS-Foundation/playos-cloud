@@ -380,9 +380,12 @@ PLAYOS_WEB_CORS_ORIGINS=https://store.playos.dev,https://playos.dev
 
 `PLAYOS_WEB_ALLOWED_NEXT_ORIGINS` lets `/auth/login`, `/auth/register` and `/auth/logout`
 return to an allowlisted absolute origin (`?next=https://store.playos.dev/...`,
-`?next=https://playos.dev/`); relative paths always work. After changing the realm template
-(`PLAYOS_SITE_ORIGIN` adds `https://playos.dev/*` to the `playos-web` post-logout redirect
-URIs), re-render and apply the realm (`./scripts/render-realm.sh && ./scripts/apply-realm.sh`). `PLAYOS_WEB_CORS_ORIGINS` enables exact-origin credentialed CORS
+`?next=https://playos.dev/`); relative paths always work. `PLAYOS_SITE_ORIGIN` (default
+`https://playos.dev`) adds `https://playos.dev/*` to the `playos-web` post-logout redirect
+URIs in the realm template. Update the live realm in place without deleting users by
+running the user-preserving `./scripts/update-public-origin.sh` (`DRY_RUN=1` first, then
+`CONFIRM_PUBLIC_UPDATE=1` after a backup) — never `apply-realm.sh`/`FORCE_REALM_IMPORT=1`
+on a live realm. `PLAYOS_WEB_CORS_ORIGINS` enables exact-origin credentialed CORS
 (`Access-Control-Allow-Origin: <origin>`, `Access-Control-Allow-Credentials: true`,
 `Vary: Origin`) on `/auth/session` and `/auth/logout` only — `playos.dev` needs it for the
 session-aware Store link, `store.playos.dev` for the signed-in header. Empty values keep

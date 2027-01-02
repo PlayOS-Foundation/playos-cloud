@@ -30,11 +30,13 @@ realm_patch="$(jq -c '{
     loginWithEmailAllowed, sslRequired, loginTheme,
     eventsEnabled, eventsListeners, adminEventsEnabled, adminEventsDetailsEnabled
 }' "$rendered")"
-web_patch="$(jq -c '.clients[] | select(.clientId=="playos-web") | {redirectUris, webOrigins}' "$rendered")"
+web_patch="$(jq -c '.clients[] | select(.clientId=="playos-web") | {redirectUris, webOrigins,
+    attributes: { "post.logout.redirect.uris": .attributes["post.logout.redirect.uris"] }}' "$rendered")"
 
 echo "public origin: ${PLAYOS_WEB_ORIGIN}"
 echo "planned playos-web redirectUris: $(jq -r '.redirectUris | join(", ")' <<<"$web_patch")"
 echo "planned playos-web webOrigins:  $(jq -r '.webOrigins | join(", ")' <<<"$web_patch")"
+echo "planned playos-web post-logout redirect URIs: $(jq -r '.attributes["post.logout.redirect.uris"]' <<<"$web_patch")"
 echo "planned realm hardening fields: $realm_patch"
 
 if [ "${DRY_RUN:-0}" = "1" ]; then
