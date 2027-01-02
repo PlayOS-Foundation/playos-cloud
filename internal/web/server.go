@@ -210,6 +210,9 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("PUT /publisher/api/marketplace/packages/{app}/{ver}/metadata", s.handlePublisherMarketplaceMetadata)
 	s.mux.HandleFunc("GET /publisher/api/marketplace/apps/{app}", s.handlePublisherMarketplaceAppView)
 	s.mux.HandleFunc("PUT /publisher/api/marketplace/apps/{app}/meta", s.handlePublisherMarketplaceAppMeta)
+	// Sprint 177: publisher screenshot media uploads (store-hosted screenshots).
+	s.mux.HandleFunc("PUT /publisher/api/marketplace/apps/{app}/media/{name}", s.handlePublisherMarketplaceMediaUpload)
+	s.mux.HandleFunc("DELETE /publisher/api/marketplace/apps/{app}/media/{name}", s.handlePublisherMarketplaceMediaDelete)
 	s.mux.HandleFunc("GET /publisher/api/marketplace/admin/audit", s.handlePublisherMarketplaceAudit)
 	s.mux.HandleFunc("GET /publisher/api/marketplace/admin/featured", s.handlePublisherMarketplaceAdminFeaturedGet)
 	s.mux.HandleFunc("PUT /publisher/api/marketplace/admin/featured", s.handlePublisherMarketplaceAdminFeaturedPut)

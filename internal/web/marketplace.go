@@ -21,6 +21,8 @@ import (
 var (
 	marketIDRe      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 	marketVersionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`)
+	// Sprint 177: store-hosted screenshot media names (mirrors marketplaced).
+	mediaNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}\.(png|jpg|jpeg)$`)
 )
 
 func validMarketID(s string) bool      { return marketIDRe.MatchString(s) }
@@ -29,9 +31,16 @@ func validMarketChannel(s string) bool {
 	return s == "dev" || s == "beta" || s == "prod"
 }
 
+func validMediaName(s string) bool { return mediaNameRe.MatchString(s) }
+
+// mediaProxyMaxBytes caps a screenshot upload body through the BFF (marketplaced
+// enforces the real PLAYOS_MARKETPLACE_MAX_MEDIA_BYTES limit; default 5 MiB).
+const mediaProxyMaxBytes = 10 * 1024 * 1024
+
 func validAuditKind(s string) bool {
 	return s == "channel_publish" || s == "channel_unpublish" || s == "metadata_update" ||
-		s == "app_metadata_update" || s == "featured_update"
+		s == "app_metadata_update" || s == "featured_update" ||
+		s == "media_upload" || s == "media_delete"
 }
 
 // requireMarketplaceSession enforces a signed-in session, same-origin writes and
@@ -116,6 +125,14 @@ func (s *Server) readJSONBody(w http.ResponseWriter, r *http.Request, limit int6
 
 // marketplaceForward proxies a JSON (or empty) request to the marketplace and streams the response.
 func (s *Server) marketplaceForward(w http.ResponseWriter, r *http.Request, sess *session, method, upstreamPath string, body []byte) {
+	contentType := ""
+	if body != nil {
+		contentType = "application/json"
+	}
+	s.marketplaceForwardRaw(w, r, sess, method, upstreamPath, contentType, body)
+}
+
+func (s *Server) marketplaceForwardRaw(w http.ResponseWriter, r *http.Request, sess *session, method, upstreamPath, contentType string, body []byte) {
 	base, ok := s.marketplaceBase(w)
 	if !ok {
 		return
@@ -134,8 +151,8 @@ func (s *Server) marketplaceForward(w http.ResponseWriter, r *http.Request, sess
 		s.writeJSONError(w, http.StatusInternalServerError, "io", "request failed")
 		return
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -146,6 +163,59 @@ func (s *Server) marketplaceForward(w http.ResponseWriter, r *http.Request, sess
 	}
 	defer resp.Body.Close()
 	copyMarketplaceResponse(w, r, resp)
+}
+
+// Sprint 177: publisher media proxy. The browser PUTs a PNG/JPEG body to
+// /publisher/api/marketplace/apps/{app}/media/{name}; the BFF forwards it to
+// marketplaced with the session bearer token (never exposed to the browser).
+func (s *Server) marketplaceMediaTarget(w http.ResponseWriter, r *http.Request) (string, string, bool) {
+	app := r.PathValue("app")
+	name := r.PathValue("name")
+	if !validMarketID(app) || !validMediaName(name) {
+		s.writeJSONError(w, http.StatusBadRequest, "bad_request", "invalid app id or media name")
+		return "", "", false
+	}
+	return app, name, true
+}
+
+func (s *Server) handlePublisherMarketplaceMediaUpload(w http.ResponseWriter, r *http.Request) {
+	sess, ok := s.requireMarketplaceSession(w, r, false)
+	if !ok {
+		return
+	}
+	app, name, ok := s.marketplaceMediaTarget(w, r)
+	if !ok {
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mediaProxyMaxBytes))
+	if err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			s.writeJSONError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "upload exceeds size limit")
+			return
+		}
+		s.writeJSONError(w, http.StatusBadRequest, "bad_request", "cannot read upload")
+		return
+	}
+	contentType := strings.TrimSpace(r.Header.Get("Content-Type"))
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	s.marketplaceForwardRaw(w, r, sess, http.MethodPut,
+		"/api/v1/marketplace/apps/"+url.PathEscape(app)+"/media/"+url.PathEscape(name), contentType, body)
+}
+
+func (s *Server) handlePublisherMarketplaceMediaDelete(w http.ResponseWriter, r *http.Request) {
+	sess, ok := s.requireMarketplaceSession(w, r, false)
+	if !ok {
+		return
+	}
+	app, name, ok := s.marketplaceMediaTarget(w, r)
+	if !ok {
+		return
+	}
+	s.marketplaceForwardRaw(w, r, sess, http.MethodDelete,
+		"/api/v1/marketplace/apps/"+url.PathEscape(app)+"/media/"+url.PathEscape(name), "", nil)
 }
 
 func (s *Server) packageTarget(w http.ResponseWriter, r *http.Request) (string, string, string, bool) {

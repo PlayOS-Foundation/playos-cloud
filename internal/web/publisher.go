@@ -55,6 +55,7 @@ var publisherAPIRoutes = []*regexp.Regexp{
 	regexp.MustCompile(`^/publisher/api/admin/applications/[0-9]+/(approve|reject)$`),
 	regexp.MustCompile(`^/publisher/api/marketplace/(packages|admin/audit|admin/featured)$`),
 	regexp.MustCompile(`^/publisher/api/marketplace/apps/[^/]+(/meta)?$`),
+	regexp.MustCompile(`^/publisher/api/marketplace/apps/[^/]+/media/[^/]+$`),
 	regexp.MustCompile(`^/publisher/api/marketplace/packages/[^/]+/[^/]+(/metadata|/publish|/unpublish|/channels|/channels/[^/]+/(publish|unpublish))?$`),
 }
 

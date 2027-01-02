@@ -89,6 +89,10 @@ playosfoundation.com, www.playosfoundation.com, playosfoundation.org, www.playos
 	handle /deltas/* {
 		reverse_proxy marketplaced:8080
 	}
+	# S177: store-hosted screenshot media (uploaded screenshots served same-origin).
+	handle /media/* {
+		reverse_proxy marketplaced:8080
+	}
 	handle /healthz {
 		reverse_proxy marketplaced:8080
 	}

@@ -116,6 +116,10 @@ func fakeMarketplace(t *testing.T, record func(marketCallRecord)) *httptest.Serv
 			_, _ = w.Write([]byte(`{"ok":true,"events":[{"id":1,"kind":"app_metadata_update"}]}`))
 		case path == "/api/v1/marketplace/admin/featured" && r.Method == http.MethodGet:
 			_, _ = w.Write([]byte(`{"ok":true,"items":[{"app_id":"com.example.a","position":0,"blurb":"pick"}]}`))
+		case strings.Contains(path, "/media/") && r.Method == http.MethodPut:
+			_, _ = w.Write([]byte(`{"ok":true,"app_id":"com.example.a","name":"shot-1.png","url":"https://store.playos.dev/media/com.example.a/shot-1.png","content_type":"image/png","size":4,"width":16,"height":16,"sha256":"abc"}`))
+		case strings.Contains(path, "/media/") && r.Method == http.MethodDelete:
+			_, _ = w.Write([]byte(`{"ok":true,"app_id":"com.example.a","name":"shot-1.png","removed":true}`))
 		case path == "/api/v1/marketplace/admin/featured" && r.Method == http.MethodPut:
 			if strings.Contains(rec.Body, "BAD") {
 				w.WriteHeader(http.StatusBadRequest)
@@ -590,5 +594,94 @@ func TestPublisherMarketplaceAdminFeatured(t *testing.T) {
 	_, noMktTS, noMktCookie, _ := newMarketplaceSession(t, "", []string{"admin"}, nil)
 	if resp, _ := marketRequest(t, noMktTS, noMktCookie, http.MethodGet, "/publisher/api/marketplace/admin/featured", "", "", nil); resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("unconfigured featured GET status=%d", resp.StatusCode)
+	}
+}
+
+// Sprint 177: publisher console media upload proxy — session/role/same-origin
+// guards, path validation and raw body + content-type forwarding.
+func TestPublisherMarketplaceMediaProxy(t *testing.T) {
+	var mu sync.Mutex
+	var calls []marketCallRecord
+	mkt := fakeMarketplace(t, func(rec marketCallRecord) {
+		mu.Lock()
+		calls = append(calls, rec)
+		mu.Unlock()
+	})
+	last := func() marketCallRecord {
+		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
+		if len(calls) == 0 {
+			t.Fatal("marketplace was not called")
+		}
+		return calls[len(calls)-1]
+	}
+	countCalls := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(calls)
+	}
+
+	// Player-only session is refused before any upstream call.
+	_, tsPlayer, playerCookie, _ := newMarketplaceSession(t, mkt.URL, []string{"player"}, nil)
+	png := []byte{0x89, 'P', 'N', 'G'}
+	if resp, data := marketRequest(t, tsPlayer, playerCookie, http.MethodPut, "/publisher/api/marketplace/apps/com.example.a/media/shot-1.png", "http://example.test", "image/png", png); resp.StatusCode != http.StatusForbidden || !strings.Contains(string(data), "forbidden_publisher") {
+		t.Fatalf("player upload status=%d body=%s", resp.StatusCode, data)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("player-only upload reached marketplace: %+v", calls)
+	}
+
+	_, ts, cookie, _ := newMarketplaceSession(t, mkt.URL, []string{"player", "publisher"}, nil)
+
+	// Upload forwards the raw body, content-type and bearer token.
+	resp, data := marketRequest(t, ts, cookie, http.MethodPut, "/publisher/api/marketplace/apps/com.example.a/media/shot-1.png", "http://example.test", "image/png", png)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(data), "store.playos.dev/media/com.example.a/shot-1.png") {
+		t.Fatalf("upload status=%d body=%s", resp.StatusCode, data)
+	}
+	if rec := last(); rec.Method != http.MethodPut || rec.Path != "/api/v1/marketplace/apps/com.example.a/media/shot-1.png" ||
+		rec.ContentType != "image/png" || rec.Auth != "Bearer access" || rec.Body != string(png) {
+		t.Fatalf("upload upstream=%+v", rec)
+	}
+
+	// Cross-origin write is rejected (CSRF guard).
+	before := countCalls()
+	if resp, _ := marketRequest(t, ts, cookie, http.MethodPut, "/publisher/api/marketplace/apps/com.example.a/media/shot-1.png", "http://evil.test", "image/png", png); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-origin upload status=%d", resp.StatusCode)
+	}
+
+	// Invalid app id / media name never reach the marketplace.
+	for _, bad := range []string{
+		"/publisher/api/marketplace/apps/-bad/media/shot-1.png",
+		"/publisher/api/marketplace/apps/com.example.a/media/UPPER.png",
+		"/publisher/api/marketplace/apps/com.example.a/media/shot.gif",
+		"/publisher/api/marketplace/apps/com.example.a/media/shot-1",
+	} {
+		if resp, body := marketRequest(t, ts, cookie, http.MethodPut, bad, "http://example.test", "image/png", png); resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("invalid media path %s status=%d body=%s", bad, resp.StatusCode, body)
+		}
+	}
+	if got := countCalls(); got != before {
+		t.Fatalf("invalid media paths reached marketplace: calls %d -> %d", before, got)
+	}
+
+	// Delete proxies without a body.
+	resp, data = marketRequest(t, ts, cookie, http.MethodDelete, "/publisher/api/marketplace/apps/com.example.a/media/shot-1.png", "http://example.test", "", nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(data), `"removed":true`) {
+		t.Fatalf("delete status=%d body=%s", resp.StatusCode, data)
+	}
+	if rec := last(); rec.Method != http.MethodDelete || rec.Path != "/api/v1/marketplace/apps/com.example.a/media/shot-1.png" || rec.Body != "" {
+		t.Fatalf("delete upstream=%+v", rec)
+	}
+
+	// Oversized upload body is rejected by the proxy cap.
+	big := bytes.Repeat([]byte{0x89}, mediaProxyMaxBytes+1)
+	if resp, data := marketRequest(t, ts, cookie, http.MethodPut, "/publisher/api/marketplace/apps/com.example.a/media/big.png", "http://example.test", "image/png", big); resp.StatusCode != http.StatusRequestEntityTooLarge || !strings.Contains(string(data), "payload_too_large") {
+		t.Fatalf("oversize upload status=%d body=%s", resp.StatusCode, data)
+	}
+
+	// Audit filter accepts the new media kinds.
+	if !validAuditKind("media_upload") || !validAuditKind("media_delete") {
+		t.Fatalf("media audit kinds not accepted")
 	}
 }
